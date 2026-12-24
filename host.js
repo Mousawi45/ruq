@@ -1,0 +1,168 @@
+{
+const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const qs = new URLSearchParams(location.search), PREVIEW = !/github\.io$|^localhost$|^127\.|\.test$/.test(location.hostname), PHONE = 'index.html'; /*PHONE*/
+const FLOORS = ['RUQ', 'Ward', 'HDU', 'ICU'], FCOL = ['#6fdc8c', '#e6d35a', '#ffb454', '#ff5a4f'];
+const store = { get() { try { const s = JSON.parse(localStorage.getItem('ruq.host')); return s && Date.now() - s.saved < 6 * 36e5 ? s : null; } catch { return null; } }, set(s) { try { localStorage.setItem('ruq.host', JSON.stringify(s)); } catch {} } };
+const blank = () => ({ room: rid(5), key: rid(14), e: Date.now(), step: 0, players: {}, ans: {}, got: {}, done: {}, hand: {}, start: 0 });
+let S = (!qs.has('new') && !PREVIEW && store.get()) || blank(), n = Date.now(), y = 0, ph = 'idle', endAt = 0, bots = false, timers = [], cur, dirty = 0;
+S.e = S.e || Date.now();
+const save = () => { if (PREVIEW) return; const c = { ...S, saved: Date.now() }; if (bots) return; clearTimeout(dirty); dirty = setTimeout(() => store.set(c), 250); };
+const isBot = p => p.startsWith('b-'), P = () => Object.keys(S.players), scored = q => q && !q.free;
+const brokers = PREVIEW ? [] : qs.get('b') ? qs.get('b').split(',') : null;
+const bus = new Bus(S.room, ['a', 'c-' + S.key], onMsg, (up, fresh) => { $('link').className = up ? 'on' : ''; if (fresh) { y++; push(); pushNotes(); } }, brokers, true);
+bus.onKid = () => { push(); if (S.last) bus.send('r', S.last, true, 'r'); };
+const joinURL = () => { const u = new URL('./', location.href); u.search = '?r=' + S.room + (qs.get('b') ? '&b=' + encodeURIComponent(qs.get('b')) : ''); return u.href; };
+const qr = t => { const q = qrcode(0, 'M'); q.addData(t); q.make(); const c = q.getModuleCount(); let d = ''; for (let r = 0; r < c; r++) for (let x = 0; x < c; x++) if (q.isDark(r, x)) d += `M${x} ${r}h1v1h-1z`; return `<svg viewBox="-1 -1 ${c + 2} ${c + 2}" shape-rendering="crispEdges"><path fill="#000" d="${d}"/></svg>`; };
+
+let shown = new Set(), showSplit = false;
+// ---------- messages ----------
+function onMsg(t, o) {
+  if (t[0] === 'c') return cmd(o.c);
+  if (t !== 'a' || typeof o.p !== 'string' || !/^[A-Z0-9]{6}$/.test(o.p)) return;
+  if (!S.players[o.p]) { if (P().length >= 800) return; S.players[o.p] = {}; }
+  const pl = S.players[o.p]; pl.n = String(o.n || 'Guest').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14) || 'Guest';
+  if (o.id) take(o.p, o.id, o.v); joined(); save();
+}
+function take(p, id, v) {
+  if (!cur.q || cur.id !== id || !(ph === 'open' || ph === 'closed')) return; const k = cur.q.k, int = x => Number.isInteger(x);
+  if (k === 'choice' ? !(int(v) && v >= 0 && v < cur.q.o.length) : k === 'tf' ? !(v === 0 || v === 1) : k === 'slider' ? !(int(v) && v >= 0 && v <= 100) : k === 'tap' ? !(Array.isArray(v) && v.length === 2 && v.every(x => typeof x === 'number' && x >= 0 && x <= 1)) : !(Array.isArray(v) && v.length === cur.q.pick && new Set(v).size === v.length && v.every(x => int(x) && x >= 0 && x < cur.q.o.length))) return;
+  const A = S.ans[id] = S.ans[id] || {}, same = A[p] && JSON.stringify(A[p].v) === JSON.stringify(v); if (!same) A[p] = { v, t: Math.max(0, Math.min(1, 1 - (endAt - Date.now()) / 1000 / cur.q.dur)) };
+  if (id === 'who') S.players[p].g = v; counter();
+}
+function push() {
+  if (!cur) return; const q = cur.q, o = { e: S.e, n: ++n, y, id: cur.id, ph: q ? ph : cur.kind === 'lobby' ? 'lobby' : cur.kind === 'end' ? 'end' : 'idle' };
+  if (q && (ph === 'open' || ph === 'closed')) Object.assign(o, { k: q.k, q: q.q, dur: q.dur, left: Math.max(0, (endAt - Date.now()) / 1000) }, q.o && { o: q.o }, q.pick && { pick: q.pick });
+  bus.send('s', o, true, 's');
+}
+const pushNotes = () => cur && bus.send('n-' + S.key, { i: S.step, ph, c: Object.keys(S.ans[cur.id] || {}).length, j: P().length, start: S.start, up: bus.up }, true, 'n');
+setInterval(() => { if (ph === 'open') push(); pushNotes(); }, 4000);
+setInterval(() => { if (ph !== 'open') push(); }, 15000);
+
+// ---------- flow ----------
+const later = (f, ms) => timers.push(setTimeout(f, ms));
+function go(i) {
+  timers.forEach(clearTimeout); timers = []; S.step = Math.max(0, Math.min(DECK.length - 1, i)); cur = DECK[S.step];
+  if (S.step > 0 && !S.start) S.start = Date.now();
+  ph = cur.q ? (S.done[cur.id] ? 'reveal' : 'open') : 'idle'; vitals(cur.v === undefined ? target : cur.v); lift(cur.acu); $('src').textContent = cur.src || ''; $('sec').textContent = cur.sec; $('notes').textContent = cur.notes;
+  draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save();
+}
+function close() { if (ph !== 'open') return; ph = 'closed'; endAt = Math.min(endAt, Date.now()); counter(); push(); pushNotes(); }
+function next() { if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); go(S.step + 1); }
+const back = () => go(S.step - 1);
+function reopen() { if (!cur.q) return; delete S.done[cur.id]; delete S.got[cur.id]; delete S.ans[cur.id]; delete S.hand[cur.id]; go(S.step); }
+function more() { if (cur.q && (ph === 'open' || ph === 'closed')) { timers.forEach(clearTimeout); timers = []; ph = 'open'; endAt = Math.max(endAt, Date.now()) + 15000; later(close, endAt - Date.now()); push(); counter(); } }
+function cmd(c) { ({ next, back, more })[c] && ({ next, back, more })[c](); }
+
+// ---------- scoring ----------
+const near = (p, q) => { const x = p[0] * 400, w = p[1] * 480; let m = 1e9; for (let i = 0; i < q.zone.length - 1; i++) { const [a, b] = [q.zone[i], q.zone[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (w - a[1]) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(x - a[0] - t * dx, w - a[1] - t * dy)); } return m <= q.rad; };
+const frac = (q, v) => q.k === 'tap' ? +near(v, q) : q.k === 'multi' ? v.filter(x => q.ans.includes(x)).length / q.pick : +(v === q.ans);
+const totals = () => { const T = {}; for (const id in S.got) for (const p in S.got[id]) T[p] = (T[p] || 0) + S.got[id][p]; return T; };
+function reveal() {
+  const q = cur.q, A = S.ans[cur.id] || {}; ph = 'reveal'; S.done[cur.id] = 1; const g = {};
+  if (scored(q)) { for (const p in A) { const f = frac(q, A[p].v); g[p] = f ? Math.round((600 + 400 * (1 - A[p].t)) * f) : 0; } S.got[cur.id] = g; }
+  const T = totals(), order = P().sort((a, b) => (T[b] || 0) - (T[a] || 0)), s = {}; let rank = 0, prev = -1;
+  order.forEach((p, i) => { const t = T[p] || 0; if (t !== prev) { rank = i + 1; prev = t; } if (!isBot(p)) s[p] = [t, rank, order.length, A[p] ? (g[p] || 0) : -1]; });
+  S.last = { id: cur.id, free: q.free ? 1 : 0, a: q.right || (q.o && Number.isInteger(q.ans) ? q.o[q.ans] : ''), s }; bus.send('r', S.last, true, 'r'); push(); pushNotes(); draw(true); save();
+}
+const tally = (q, A) => { const c = Array(q.k === 'tf' ? 2 : q.o.length).fill(0); for (const p in A) [].concat(A[p].v).forEach(x => c[x]++); return c; };
+const right = id => { const q = DECK.find(d => d.id === id).q, A = S.ans[id] || {}, k = Object.keys(A); return k.length ? k.reduce((s, p) => s + frac(q, A[p].v), 0) / k.length : null; };
+const pc = (a, b) => b ? Math.round(a / b * 100) : 0;
+function split(q, A) { const G = [[1, 2], [3, 4]].map(gs => Object.keys(A).filter(p => gs.includes(S.players[p] && S.players[p].g))); if (G.some(x => x.length < 5)) return ''; const f = x => pc(x.reduce((s, p) => s + (frac(q, A[p].v) === 1), 0), x.length); return `Correct: residents ${f(G[0])}%, specialists and consultants ${f(G[1])}%`; }
+
+// ---------- drawing ----------
+const nb = s => s.replace(/(\d) (?=(mg|g|L|h|s|mm|cm|µmol|mmol|days)\b)/g, '$1\u00a0').replace(/(\d)–(?=\d)/g, '$1\u2060–\u2060');
+DECK.forEach(d => { if (d.html) d.html = nb(d.html); });
+const foot = () => `<div class="foot"><div class="tb"><b id="tb"></b></div><div class="cnt"><span><b id="cn">0</b> <span id="of"></span></span><span id="clk"></span></div></div>`;
+function draw(fresh) {
+  const m = $('main'), q = cur.q, A = S.ans[cur.id] || {}, N = Object.keys(A).length, R = ph === 'reveal';
+  if (cur.kind === 'lobby') { m.innerHTML = `<div class="lobby"><div class="qr">${PREVIEW ? '<div style="color:#071114;font-size:42px;font-weight:700;line-height:1.2;height:100%;display:grid;place-items:center;text-align:center">The QR code appears here once the site is live</div>' : qr(joinURL())}</div><div><h1>Scan. Nickname. Go.</h1><p class="u">${PREVIEW ? 'Rehearsal with simulated doctors' : `Or open ${esc(joinURL().replace(/^https?:\/\//, '').replace(/\?.*/, ''))}<br>and enter <b>${S.room}</b>`}</p><p class="n"><b id="jn">0</b>in the room</p><div class="chips" id="chips"></div></div></div>`; shown = new Set(); return joined(); }
+  if (cur.kind === 'open') { const c = P().length; m.innerHTML = `<div class="open"><p>It is 02:00. RUQ pain.</p><p>Three patients. ${c > 1 ? c + ' doctors.' : 'One room.'}</p><p>You decide what happens next.</p><div><h1>RUQ to <em>ICU</em></h1><span>Hepatobiliary emergencies, decided by the room</span><span>Dr. Musawi Al Taha, Emergency Medicine Resident (R3), Eastern Health Cluster</span></div></div>`; return; }
+  if (cur.kind === 'myth') { const c = tally(q, A), a = pc(c[0], N); m.innerHTML = `<div class="mythq"><h1>${q.q}</h1>${R ? `<div class="verd ${q.ans ? 'f' : 'm'}">${q.ans ? 'Fact' : 'Myth'}</div><p class="why">${q.why}</p>${N ? `<div class="vs"><div style="flex-basis:${Math.max(20, Math.min(80, a))}%">Myth ${a}%</div><div style="flex:1">Fact ${100 - a}%</div></div>` : ''}` : foot()}</div>`; if (!R) counter(); return; }
+  if (cur.kind === 'report') return report(m); if (cur.kind === 'podium') return podium(m);
+  if (!q) { m.innerHTML = cur.html; return; }
+  let r = ''; const six = q.k === 'multi' ? ' six' : '';
+  if (q.k === 'choice' || q.k === 'multi') {
+    const c = tally(q, A), hand = S.hand[cur.id]; let idx = q.o.map((_, i) => i); if (R && q.rank) idx.sort((a, b) => c[b] - c[a]);
+    const top = hand !== undefined ? hand : N ? c.indexOf(Math.max(...c)) : -1, yes = i => [].concat(q.ans === undefined ? [] : q.ans).includes(i);
+    r = `<h2>${q.q}</h2><div class="${six}">` + idx.map((i, j) => `<div class="opt${R && yes(i) ? ' yes' : R && q.ans !== undefined ? ' no' : R && q.rank && !j && N ? ' yes' : ''}"><u data-w="${R ? c[i] / Math.max(1, N) : 0}"></u><i>${'ABCDEF'[i]}</i><span>${q.o[i]}</span>${R && N ? `<b>${pc(c[i], N)}%</b>` : ''}</div>`).join('') + '</div>';
+    if (R && q.fx) {
+      let f, ok, lead; if (q.k === 'multi') { const t3 = c.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, q.pick).map(x => x[1]); ok = N && t3.every(yes); if (N) f = q.fx[ok ? 0 : 1]; lead = 'Top three orders'; } else if (top >= 0) { f = q.fx[top]; ok = yes(top); lead = 'The room chose ' + 'ABCDEF'[top]; }
+      if (f) { r += `<div class="fx${ok ? ' ok' : ''}"><b>${lead}. ${f[0]}.</b><p>${f[1]}</p><small>${(showSplit && split(q, A)) || 'Teaching scenario'}</small></div>`; later(() => { vitals(f[2]); lift(f[3]); }, fresh ? 900 : 0); }
+    }
+  } else if (q.k === 'slider') r = `<h2>${q.q}</h2>` + (R ? hist(q, A) : `<div class="big" style="margin:auto 0"><p style="font-size:38px">Drag the circle on your phone from 0 to 100%.</p></div>`);
+  else if (q.k === 'tap') r = `<h2>${R ? 'Low in the common bile duct' : q.q}</h2><div class="maps"><div class="map" id="map">${treeSVG(R ? `<ellipse cx="${q.stone[0]}" cy="${q.stone[1]}" rx="11" ry="14" fill="#2b1a10" stroke="#fff" stroke-width="3"/>` : '')}</div><div class="stack" style="justify-content:center">${R ? big(N ? pc(Object.values(A).filter(a => near(a.v, q)).length, N) + '%' : 'CBD', N ? 'tapped the common bile duct' : 'is the blocked duct') + '<p style="font-size:30px">A 12 mm duct, dilated ducts above it, and jaundice. A cystic duct stone would give cholecystitis instead.</p>' : '<p style="font-size:36px">Tap the same picture on your phone.</p>'}</div></div>`;
+  m.innerHTML = `<div class="poll">${cur.html}<div class="q">${r}${R ? '' : foot()}</div></div>`;
+  if (R && q.k === 'tap') heat(A, q, fresh); requestAnimationFrame(() => requestAnimationFrame(() => m.querySelectorAll('.opt u').forEach(u => u.style.transform = `scaleX(${u.dataset.w})`))); if (!R) counter();
+}
+const med = a => { a = [...a].sort((x, z) => x - z); return a.length ? a[Math.floor(a.length / 2)] : null; };
+function hist(q, A) {
+  const vals = o => Object.values(o || {}).map(a => a.v), now = vals(A), old = q.prev ? vals(S.ans[q.prev]) : [], bin = v => { const b = Array(11).fill(0); v.forEach(x => b[Math.round(x / 10)]++); return b.map(x => x / Math.max(1, v.length)); };
+  if (!now.length) return '<p style="font-size:36px">No votes came in. Ask the room for a number out loud.</p>'; const a = bin(now), b = old.length ? bin(old) : null, mx = Math.max(...a, ...(b || [])), X = i => 45 + i * 80, H = 400;
+  const col = (v, i, w, c, o) => `<rect x="${X(i) - w / 2}" y="${60 + H - v / mx * H}" width="${w}" height="${v / mx * H}" rx="7" fill="${c}" opacity="${o}"/>`;
+  return `<svg viewBox="0 0 900 530" style="width:100%;flex:1;min-height:0" font-family="Archivo,sans-serif">${b ? b.map((v, i) => col(v, i, 72, '#4d6d77', .75)).join('') : ''}${a.map((v, i) => col(v, i, b ? 44 : 66, b ? '#ffb454' : '#4fd6c0', 1)).join('')}<path d="M0 461H900" stroke="#45626b" stroke-width="3"/>${[0, 2, 4, 6, 8, 10].map(i => `<text x="${X(i)}" y="500" fill="#a6babb" font-size="27" text-anchor="middle">${i * 10}%</text>`).join('')}${q.mark ? `<path d="M${45 + q.mark[0] * 8} 46V460" stroke="#fff" stroke-width="4" stroke-dasharray="10 9"/><text x="${45 + q.mark[0] * 8 + 8}" y="34" fill="#fff" font-size="28" font-weight="700" text-anchor="end">Textbook ${q.mark[1]}</text>` : ''}</svg><p class="line" style="margin-top:6px">${b ? `Before the scan the room said <b style="color:#9db9c2">${med(old)}%</b>. Now it says <b style="color:var(--am)">${med(now)}%</b>.` : `The middle of the room says <b style="color:var(--teal)">${med(now)}%</b>. The range is ${Math.min(...now)} to ${Math.max(...now)}%.`}</p>`;
+}
+function heat(A, q, fresh) { const c = document.createElement('canvas'); c.width = 500; c.height = 600; $('map').append(c); const g = c.getContext('2d'), v = Object.values(A); let i = 0; const step = () => { if (!c.isConnected) return; for (let k = 0; k < (fresh ? Math.ceil(v.length / 45) : v.length) && i < v.length; k++, i++) { const [x, w] = v[i].v, ok = near(v[i].v, q); g.beginPath(); g.arc(x * 500, w * 600, 13, 0, 7); g.fillStyle = ok ? '#6fdc8c99' : '#ff5a4f99'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff9'; g.stroke(); } if (i < v.length) requestAnimationFrame(step); }; step(); }
+function report(m) {
+  const ids = DECK.filter(d => scored(d.q)).map(d => [d.t.replace(/^Patient \d: /, '').replace(/^./, c => c.toUpperCase()), d, right(d.id)]).filter(x => x[2] !== null);
+  if (!ids.length) { m.innerHTML = '<h1>The room’s results appear here after the votes</h1>'; return; } const lo = Math.min(...ids.map(x => x[2]));
+  m.innerHTML = `<h1 style="margin-bottom:22px!important">${`Most of the room was right on ${ids.filter(x => x[2] > .5).length} of ${ids.length}`}</h1><div class="rep">${ids.map(([t, d, r]) => `<div class="${r === lo ? 'lo' : ''}"><span>${d.kind === 'myth' ? 'Myth: ' + ['normal WBC', 'morphine and Oddi', 'normal CT', 'Charcot’s triad', 'NSAIDs for colic', 'late NAC'][d.n - 1] : t}</span><i><u style="width:${r * 100}%"></u></i><b>${Math.round(r * 100)}%</b></div>`).join('')}</div>`;
+}
+function podium(m) { const T = totals(), top = P().filter(p => T[p] && !S.players[p].hid).sort((a, b) => T[b] - T[a]).slice(0, 5); m.innerHTML = `<h1>Top of the room</h1><div class="pod">${top.map((p, i) => `<div class="${i ? '' : 'g'}" style="animation-delay:${(top.length - 1 - i) * .7}s"><i>${i + 1}</i><span><button data-hide="${p}">${esc(S.players[p].n)}</button></span><b>${T[p].toLocaleString('en')}</b></div>`).join('') || '<p>No scores yet.</p>'}</div>`; }
+function joined() {
+  const c = P().length; $('join').textContent = c ? c + ' joined' : ''; if (cur && cur.kind === 'lobby') { $('jn').textContent = c; const box = $('chips'); for (const p of P()) if (!shown.has(p) && !S.players[p].hid) { shown.add(p); const b = document.createElement('button'); b.className = 'new'; b.dataset.hide = p; b.textContent = S.players[p].n; box.prepend(b); while (box.children.length > 42) box.lastChild.remove(); } } counter();
+}
+function counter() { const c = $('cn'); if (!c) return; const a = Object.keys(S.ans[cur.id] || {}).length, j = P().length; c.textContent = a; $('of').textContent = j ? 'of ' + j + ' answered' : 'answered'; c.style.color = j && a >= j ? 'var(--gr)' : ''; if (ph === 'closed') $('clk').textContent = 'Time is up'; }
+document.addEventListener('click', e => { const h = e.target.dataset && e.target.dataset.hide; if (h) { S.players[h].hid = 1; e.target.closest('.pod') ? draw() : e.target.remove(); save(); } });
+
+// ---------- monitor ----------
+let now = null, target = null, from = null, t0 = 0; const g = $('ecg').getContext('2d');
+$('vit').innerHTML = [['HR', 'v1'], ['BP', 'v2'], ['SpO₂', 'v3'], ['Temp °C', 'v4']].map(x => `<div><span>${x[0]}</span><b id="${x[1]}"></b></div>`).join('');
+function vitals(v) { if (!v) { target = now = null; $('vit').style.opacity = 0; return; } from = now || v; target = v; t0 = performance.now(); $('vit').style.opacity = 1; }
+function lift(a) { const c = $('lift').querySelector('i'); c.style.transform = `translateY(${a * 194}px)`; c.style.background = FCOL[a]; $('stage').className = 'a' + a; $('lift').querySelectorAll('div').forEach((d, i) => d.className = i === a ? 'on' : ''); }
+FLOORS.forEach((f, i) => { const d = document.createElement('div'); d.style.top = i * 25 + '%'; d.textContent = f; $('lift').append(d); });
+let px = 0, beat = 0, last = performance.now(), ly = 90, sound = false, ac;
+const G = (p, m, s, a) => a * Math.exp(-((p - m) ** 2) / (2 * s * s)), wave = p => G(p, .18, .025, 9) - G(p, .27, .008, 9) + G(p, .295, .009, 78) - G(p, .32, .01, 18) + G(p, .53, .045, 15);
+function frame(t) {
+  const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (target) { const k = Math.min(1, (t - t0) / 2600), e = k * k * (3 - 2 * k), L = (a, b) => a + (b - a) * e; now = { hr: L(from.hr, target.hr), bp: [L(from.bp[0], target.bp[0]), L(from.bp[1], target.bp[1])], sp: L(from.sp, target.sp), tc: L(from.tc, target.tc) }; const set = (i, x, bad) => { const el = $(i); if (el.textContent !== x) el.textContent = x; el.style.color = bad ? 'var(--red)' : ['var(--gr)', '#fff', 'var(--teal)', 'var(--am)'][i[1] - 1]; }; set('v1', String(Math.round(now.hr)), now.hr > 120); set('v2', Math.round(now.bp[0]) + '/' + Math.round(now.bp[1]), now.bp[0] < 90); set('v3', String(Math.round(now.sp)), now.sp < 92); set('v4', now.tc.toFixed(1), now.tc >= 39); }
+  const W = target ? 1010 : 1920, hr = now ? now.hr : 72, bad = now && (now.hr > 120 || now.bp[0] < 90), steps = Math.max(1, Math.round(dt * 260));
+  g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = bad ? '#ff5a4f' : target ? '#6fdc8c' : '#2f7f74';
+  for (let i = 0; i < steps; i++) { const nx = px + 1, b0 = beat; beat = (beat + 1 / 260 * hr / 60) % 1; if (b0 < .29 && beat >= .29 && sound && target) beep(bad); const w = 112 - wave(beat) * (target ? 1 : .55); if (nx > W) { px = 0; ly = w; g.clearRect(0, 0, 40, 160); continue; } g.clearRect(nx, 0, 46, 160); g.beginPath(); g.moveTo(px, ly); g.lineTo(nx, w); g.stroke(); px = nx; ly = w; }
+  if (ph === 'open') { const l = Math.max(0, (endAt - Date.now()) / 1000), b = $('tb'); if (b) { b.style.transform = `scaleX(${Math.min(1, l / cur.q.dur)})`; const s = Math.ceil(l) + ' s'; if ($('clk').textContent !== s) $('clk').textContent = s; } }
+  requestAnimationFrame(frame);
+}
+let wasLive = false; setInterval(() => { if (!!target !== wasLive) { wasLive = !!target; g.clearRect(0, 0, 1920, 160); px = 0; } }, 200);
+function beep(b) { try { ac = ac || new AudioContext(); const o = ac.createOscillator(), v = ac.createGain(); o.frequency.value = b ? 760 : 620; v.gain.setValueAtTime(.06, ac.currentTime); v.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + .09); o.connect(v).connect(ac.destination); o.start(); o.stop(ac.currentTime + .1); } catch {} }
+
+// ---------- rehearsal: simulated doctors, never sent anywhere ----------
+const BN = 'Abu Ali,Noura,ERCP Eric,Dr. Bile,Hassan,Murphy,Sara,Fahad,Reynolds,Lama,Kupffer,Yousef,Charcot,Reem,Oddi,Khalid,Huda,Stone Cold,Maha,Omar,Vater,Zahra,Majed,Asma,Rigler,Faisal,Night shift,Dana,Saleh,Amal'.split(',');
+function rehearse() {
+  bots = !bots; $('badge').textContent = bots ? 'Rehearsal: simulated votes' : '';
+  if (!bots) { P().filter(isBot).forEach(p => { delete S.players[p]; for (const k of ['ans', 'got']) for (const id in S[k]) delete S[k][id][p]; }); for (const id in S.done) if (!Object.keys(S.ans[id] || {}).length) delete S.done[id]; go(S.step); joined(); return; }
+  for (let i = 0; i < 118; i++) setTimeout(() => { if (!bots) return; S.players['b-' + i] = { n: BN[i % BN.length] + (i >= BN.length ? ' ' + (1 + Math.floor(i / BN.length)) : ''), g: pickW(DECK[2].q.w) }; joined(); }, cur && cur.kind === 'lobby' ? i * 35 : 0); setTimeout(() => ph === 'open' && botVotes(), 60);
+}
+const pickW = w => { let r = Math.random() * w.reduce((a, b) => a + b), i = 0; while ((r -= w[i]) > 0) i++; return Math.min(i, w.length - 1); }, gauss = () => { let s = 0; for (let i = 0; i < 6; i++) s += Math.random(); return (s - 3) / .7; };
+function botVotes() {
+  if (!bots) return; const q = cur.q, id = cur.id; P().filter(isBot).forEach(p => later(() => {
+    let v; if (q.k === 'slider') v = Math.max(0, Math.min(100, Math.round((q.w[0] + gauss() * q.w[1]) / 5) * 5)); else if (q.k === 'tap') { const ok = Math.random() < .72, c = ok ? [226, 290 + Math.random() * 80] : [[120, 280], [214, 190], [180, 238], [230, 415]][Math.floor(Math.random() * 4)]; v = [(c[0] + gauss() * 8) / 400, (c[1] + gauss() * 10) / 480]; } else if (q.k === 'multi') { const w = q.w.map((x, i) => [Math.random() ** (1 / x), i]).sort((a, b) => b[0] - a[0]); v = w.slice(0, q.pick).map(x => x[1]); } else v = id === 'who' ? S.players[p].g : pickW(q.w); take(p, id, v);
+  }, 600 + Math.random() ** 1.6 * q.dur * 640));
+}
+
+// ---------- controls ----------
+const toggleQR = () => { const b = $('qrbox'); b.classList.toggle('on'); if (b.classList.contains('on')) b.innerHTML = PREVIEW ? '<p>The QR code appears here once the site is live.</p>' : `<div><div class="qr">${qr(joinURL())}</div>Scan to join. Code <b>${S.room}</b></div>`; };
+const remote = () => { const u = new URL('notes.html', location.href); u.search = '?r=' + S.room + '&k=' + S.key + (qs.get('b') ? '&b=' + encodeURIComponent(qs.get('b')) : ''); const b = $('qrbox'); b.classList.toggle('on'); b.innerHTML = PREVIEW ? '<p>Your private notes and remote open here once the site is live.</p>' : `<div><div class="qr">${qr(u.href)}</div>For the presenter only: notes and remote control</div>`; };
+const phone = () => { document.body.classList.toggle('phone'); $('side').innerHTML = document.body.classList.contains('phone') ? `<iframe src="${PHONE}" title="What the audience sees on a phone"></iframe>` : ''; fit(); };
+const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
+const notes = () => $('notes').classList.toggle('on');
+function jump() { const j = $('jump'); j.classList.toggle('on'); if (!j.classList.contains('on')) return; let s = '', h = ''; DECK.forEach((d, i) => { if (d.sec !== s) h += `<p>${s = d.sec}</p>`; h += `<button data-go="${i}" class="${i === S.step ? 'cur' : ''}">${esc(d.t)}${d.skip ? ' (skip if late)' : ''}${d.q ? S.done[d.id] ? ' · voted' : ' · vote' : ''}</button>`; }); j.innerHTML = h + '<p>Keys: → next, ← back, T 15 more seconds, Q show code, R redo vote, 1–6 show of hands, N notes, P phone remote, V audience phone, D rehearsal, S monitor sound, G show or hide the residents and consultants split, F full screen, J this list</p><button data-new="1">Start a new session (clears names and votes)</button>'; }
+$('jump').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.new) { if (b.dataset.sure) { try { localStorage.removeItem('ruq.host'); } catch {} clearTimeout(dirty); location.search = ''; location.reload(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to clear everything'; } return; } jump(); go(+b.dataset.go); };
+const hand = i => { if (!cur.q || cur.q.k !== 'choice' || i >= cur.q.o.length || ph === 'reveal') return; S.hand[cur.id] = i; ph = 'closed'; reveal(); };
+const K = { ArrowRight: next, PageDown: next, ' ': next, Enter: next, ArrowDown: next, ArrowLeft: back, PageUp: back, ArrowUp: back, q: toggleQR, n: notes, v: phone, d: rehearse, r: reopen, t: more, f: full, j: jump, p: remote, s: () => sound = !sound, g: () => { showSplit = !showSplit; draw(); }, Escape: () => { $('qrbox').classList.remove('on'); $('jump').classList.remove('on'); } };
+addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const f = K[e.key.length > 1 ? e.key : e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); } else if (/^[1-6]$/.test(e.key)) hand(e.key - 1); });
+[['Back', back], ['Next', next, 'go'], ['+15 s', more], ['Code', toggleQR], ['Notes', notes], ['Phone', phone], ['Slides', jump], ['Rehearsal', rehearse], ['Full screen', full]].forEach(([t, f, c]) => { const b = document.createElement('button'); b.textContent = t; if (c) b.className = c; b.onclick = e => { f(); e.currentTarget.blur(); }; $('ctl').append(b); });
+let hide; const wake = () => { $('ctl').classList.add('on'); document.body.style.cursor = ''; clearTimeout(hide); hide = setTimeout(() => { $('ctl').classList.remove('on'); document.body.style.cursor = 'none'; }, 2500); }; addEventListener('pointermove', wake); addEventListener('pointerdown', wake);
+function fit() { const v = $('view'), port = innerHeight > innerWidth, w = v.clientWidth, h = v.clientHeight - (port ? 64 : 0), s = Math.min(w / 1920, h / 1080); $('stage').style.transform = `translate(${(w - 1920 * s) / 2}px,${(h - 1080 * s) / 2}px) scale(${s})`; }
+new ResizeObserver(fit).observe($('view')); fit(); go(S.step); requestAnimationFrame(frame); joined();
+if (PREVIEW) { rehearse(); phone(); } else if (qs.has('demo')) rehearse();
+window.__ruq = { get S() { return S; }, get ph() { return ph; }, next, back, go, bus };
+}

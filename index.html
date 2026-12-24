@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RUQ to ICU</title>
+<meta name="claude:search" content="Phone voting page for a live medical case session. A person types a nickname and answers the questions shown on the projector.">
+<meta name="theme-color" content="#071114"><meta name="color-scheme" content="dark">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:#071114;color:#f1f6f5;font:17px/1.4 system-ui,-apple-system,Roboto,sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-x:hidden;touch-action:manipulation}
+header{display:flex;gap:10px;align-items:center;padding:12px 18px;font-size:15px;color:#a6babb}
+header b{color:#f1f6f5}header .sp{flex:1}
+#dot{width:9px;height:9px;border-radius:50%;background:#ff5a4f}#dot.on{background:#4fd6c0}
+main{flex:1;display:flex;flex-direction:column;padding:6px 18px 18px;max-width:560px;width:100%;margin:0 auto}
+h1{font-size:27px;line-height:1.15;margin:0 0 8px;font-weight:800;text-wrap:balance}h2{font-size:21px;line-height:1.25;margin:4px 0 14px;font-weight:700}
+.mid{margin:auto 0}.mute{color:#a6babb}
+input{font:inherit;font-size:20px;color:#fff;background:#12222a;border:2px solid #2c454e;border-radius:14px;padding:16px;width:100%}
+input:focus{outline:none;border-color:#4fd6c0}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+.go{background:#4fd6c0;color:#04201c;font-weight:800;font-size:20px;border-radius:14px;padding:17px;width:100%;margin-top:12px}
+.go:disabled{opacity:.4}
+.opts{display:flex;flex-direction:column;gap:11px;flex:1}
+.o{flex:1 1 66px;min-height:62px;max-height:130px;border-radius:16px;background:#142a32;border:3px solid transparent;display:flex;align-items:center;gap:14px;padding:10px 15px;text-align:start;font-weight:600;font-size:17px;line-height:1.25}
+.o i{font-style:normal;font-weight:800;font-size:19px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#27424c;flex:none}
+.o.on{background:#4fd6c0;color:#04201c}.o.on i{background:#04201c;color:#4fd6c0}
+.o:active{transform:scale(.985)}
+.lock .o,.lock .tf button{pointer-events:none}.lock .o:not(.on){opacity:.4}
+.tf{display:flex;gap:12px;flex:1;max-height:360px}.tf button{flex:1;border-radius:22px;font-weight:800;font-size:28px;border:5px solid transparent;opacity:.92}
+.tf .m{background:#ff5a4f;color:#2b0400}.tf .f{background:#6fdc8c;color:#04220d}.tf .on{border-color:#fff}.tf.any button:not(.on){opacity:.35}
+.bar{height:7px;border-radius:9px;background:#1c333b;overflow:hidden;margin:0 0 14px}.bar b{display:block;height:100%;width:100%;background:#ffb454;transform-origin:left}
+#msg{min-height:26px;padding-top:12px;text-align:center;font-weight:600;color:#a6babb}#msg.ok{color:#4fd6c0}
+.num{font-size:84px;font-weight:800;text-align:center;line-height:1;margin:auto 0 18px}
+input[type=range]{appearance:none;-webkit-appearance:none;border:0;padding:0;height:64px;background:none;margin-bottom:6px;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{height:18px;border-radius:9px;background:linear-gradient(90deg,#24525a,#ffb454)}
+input[type=range]::-moz-range-track{height:18px;border-radius:9px;background:linear-gradient(90deg,#24525a,#ffb454)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:52px;height:52px;margin-top:-17px;border-radius:50%;background:#fff;box-shadow:0 3px 12px #000a}
+input[type=range]::-moz-range-thumb{width:52px;height:52px;border:0;border-radius:50%;background:#fff}
+.ends{display:flex;justify-content:space-between;color:#a6babb;font-size:15px;margin-bottom:auto}
+.tap{position:relative;width:100%;max-width:min(100%,calc((100dvh - 250px)*.833));margin:0 auto;aspect-ratio:400/480;border-radius:18px;background:#0e1d23;overflow:hidden;touch-action:none}
+.pin{position:absolute;width:34px;height:34px;margin:-17px;border-radius:50%;border:4px solid #fff;background:#ffb45499;box-shadow:0 0 0 3px #0008;pointer-events:none}
+.res{font-size:46px;font-weight:800;line-height:1.05}.good{color:#6fdc8c}.bad{color:#ffb454}
+.sc{display:flex;gap:34px;margin-top:22px}.sc b{display:block;font-size:34px;line-height:1.1}
+@media(prefers-reduced-motion:no-preference){.pop{animation:p .22s ease-out}@keyframes p{from{opacity:0;transform:translateY(8px)}}}
+</style></head><body>
+<header><span id="dot"></span><b id="who">RUQ to ICU</b><span class="sp"></span><span id="pts"></span></header>
+<main id="app">
+<form class="mid" id="join"><h1>Pick a nickname</h1><p class="mute" style="margin:0 0 18px">It may show on the big screen. No login.</p>
+<div id="codeBox" hidden><input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="Code on the screen" aria-label="Session code" style="margin-bottom:12px"></div>
+<input id="nick" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Nickname" aria-label="Nickname"><button class="go">Join</button></form>
+</main>
+<script src="net.js"></script>
+<script>{
+const $ = i => document.getElementById(i), app = $('app');
+const mem = { get(k) { try { return localStorage.getItem('ruq.' + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem('ruq.' + k, v); } catch {} } };
+const embedded = window.parent !== window, q = new URLSearchParams(location.search);
+let room = (q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); if (embedded) room = 'DEMO';
+let pid = mem.get('pid'); if (!pid) { pid = rid(6); mem.set('pid', pid); }
+let nick = '', bus, st = null, mine = {}, sync = null, res = null, score = [0, 0], raf, sent = false, key = '';
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch {} };
+
+function connect() {
+  if (bus || !room) return;
+  const brokers = q.get('b') ? q.get('b').split(',') : null;
+  bus = new Bus(room, ['s', 'r'], onMsg, n => { $('dot').className = n ? 'on' : ''; paintMsg(); }, brokers);
+  bus.onAck = k => { if (st && k === 'a' + st.id) { sent = true; paintMsg(); } };
+}
+function onMsg(t, o) {
+  if (t === 's') {
+    if (st && (o.e < st.e || (o.e === st.e && o.n < st.n))) return;
+    const fresh = !st || st.id !== o.id || st.ph !== o.ph || st.e !== o.e; o.at = performance.now(); if (st && st.id === o.id && st.ph === 'open' && o.ph === 'open') { const a = st.left - (o.at - st.at) / 1000; if (Math.abs(a - o.left) < 1.2) { o.left = st.left; o.at = st.at; } }
+    if (st && st.e !== o.e) mine = {}; st = o;
+    if (sync !== null && sync !== o.y && nick) setTimeout(() => { hello(); if (st.ph === 'open' && mine[st.id] !== undefined) vote(mine[st.id]); }, Math.random() * 1200);
+    sync = o.y; if (nick && fresh) paint();
+  } else if (t === 'r') { res = o; const s = o.s && o.s[pid]; if (s) { score = s; $('pts').textContent = s[0].toLocaleString('en') + ' pts'; } if (nick && st && st.ph !== 'open') paint(); }
+}
+const hello = () => bus.send('a', { p: pid, n: nick }, false, 'hi');
+function vote(v) { mine[st.id] = v; sent = false; bus.send('a', { p: pid, n: nick, id: st.id, v }, false, 'a' + st.id); paintMsg(); }
+function paintMsg() {
+  const m = $('msg'); if (!m || !st) return; const has = mine[st.id] !== undefined; m.className = '';
+  if (!bus.up) m.textContent = 'Reconnecting. Your answer is kept.';
+  else if (st.ph !== 'open') m.textContent = has ? 'Time is up. Answer locked in.' : 'Time is up.';
+  else if (has) { m.className = 'ok'; m.textContent = sent ? 'Answer in. You can still change it.' : 'Sending…'; }
+  else m.textContent = st.k === 'multi' ? 'Choose ' + st.pick : st.k === 'tap' ? 'Tap the picture' : st.k === 'slider' ? 'Drag the circle' : 'Tap your answer';
+}
+function paint() {
+  cancelAnimationFrame(raf); if (!st) { app.replaceChildren(center('You’re in, ' + nick, 'The session will start in a moment.')); return; }
+  if (st.ph === 'open' || st.ph === 'closed') return question();
+  if (st.ph === 'reveal' && res && res.id === st.id) return result();
+  if (st.ph === 'end') return app.replaceChildren(center('Thank you, ' + nick, score[0] ? `You finished ${score[1]} of ${score[2]} with ${score[0].toLocaleString('en')} points.` : 'That’s the end of the session.'));
+  app.replaceChildren(center(st.tt || 'Eyes on the screen', st.ph === 'lobby' ? 'You’re in, ' + nick + '. Starting soon.' : 'Your next question will appear here.'));
+}
+function center(a, b) { const d = el('div', 'mid pop'); d.append(el('h1', '', a), el('p', 'mute', b)); return d; }
+function result() {
+  const s = res.s && res.s[pid], d = el('div', 'mid pop');
+  if (res.free || !s || s[3] < 0) d.append(el('h1', '', mine[st.id] === undefined && !res.free ? 'No answer this time' : 'Look at the screen'), el('p', 'mute', res.free ? 'See what the room said.' : 'The next one is coming.'));
+  else { const ok = s[3] > 0; d.append(el('div', 'res ' + (ok ? 'good' : 'bad'), ok ? '+' + s[3] : 'Not this time')); if (res.a) d.append(el('p', '', 'Answer: ' + res.a)); }
+  if (s && s[0]) { const c = el('div', 'sc'); for (const [v, l] of [[s[0].toLocaleString('en'), 'points'], [s[1] + ' / ' + s[2], 'place']]) { const x = el('div'); x.append(el('b', '', v), el('span', 'mute', l)); c.append(x); } d.append(c); }
+  app.replaceChildren(d);
+}
+function question() {
+  const w = el('div', st.ph === 'closed' ? 'lock' : ''); w.style.cssText = 'display:flex;flex-direction:column;flex:1';
+  const bar = el('div', 'bar'), fill = el('b'); bar.append(fill); w.append(bar, el('h2', '', st.q));
+  const v = mine[st.id], open = () => st.ph === 'open'; sent = v !== undefined;
+  if (st.k === 'choice' || st.k === 'multi') {
+    const box = el('div', 'opts'), multi = st.k === 'multi'; let set = new Set(multi ? v || [] : v === undefined ? [] : [v]);
+    const bs = st.o.map((t, i) => { const b = el('button', 'o' + (set.has(i) ? ' on' : '')); b.type = 'button'; b.append(el('i', '', 'ABCDEF'[i]), el('span', '', t));
+      b.onclick = () => { if (!open()) return; buzz(); if (multi) { if (set.has(i)) set.delete(i); else { if (set.size >= st.pick) set.delete([...set][0]); set.add(i); } } else set = new Set([i]); bs.forEach((x, j) => x.classList.toggle('on', set.has(j))); if (!multi) vote(i); else if (set.size === st.pick) vote([...set]); };
+      return b; }); box.append(...bs); w.append(box);
+  } else if (st.k === 'tf') {
+    const box = el('div', 'tf' + (v === undefined ? '' : ' any')), bs = [['Myth', 'm'], ['Fact', 'f']].map(([t, c], i) => { const b = el('button', c + (v === i ? ' on' : ''), t); b.type = 'button'; b.onclick = () => { if (!open()) return; buzz(); box.classList.add('any'); bs.forEach((x, j) => x.classList.toggle('on', j === i)); vote(i); }; return b; }); box.append(...bs); w.append(box);
+  } else if (st.k === 'slider') {
+    const n = el('div', 'num', v === undefined ? '?' : v + '%'), r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.step = 5; r.value = v === undefined ? 50 : v; r.disabled = !open(); r.setAttribute('aria-label', st.q);
+    r.oninput = () => n.textContent = r.value + '%'; r.onchange = () => { n.textContent = r.value + '%'; if (open()) { buzz(); vote(+r.value); } };
+    const e = el('div', 'ends'); e.append(el('span', '', 'Not it'), el('span', '', 'Certain')); w.append(n, r, e);
+  } else if (st.k === 'tap') {
+    const t = el('div', 'tap'); const show = () => { t.innerHTML = treeSVG(); if (mine[st.id]) pin(mine[st.id]); };
+    const pin = p => { let d = t.querySelector('.pin'); if (!d) t.append(d = el('div', 'pin')); d.style.left = p[0] * 100 + '%'; d.style.top = p[1] * 100 + '%'; };
+    t.onpointerdown = e => { if (!open()) return; const b = t.getBoundingClientRect(), p = [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height].map(x => Math.round(x * 1000) / 1000); buzz(); pin(p); vote(p); }; show(); w.append(t);
+  }
+  const m = el('div'); m.id = 'msg'; w.append(m); app.replaceChildren(w); paintMsg();
+  const tick = () => { if (!st || (st.ph !== 'open')) { fill.style.transform = 'scaleX(0)'; return; } fill.style.transform = `scaleX(${Math.max(0, Math.min(1, (st.left - (performance.now() - st.at) / 1000) / st.dur))})`; raf = requestAnimationFrame(tick); }; tick();
+}
+function enter(n) {
+  nick = n.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14); if (!nick) return;
+  if (!room) { room = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (room.length < 5) { room = ''; return; } }
+  mem.set('nick', nick); mem.set('room', room); connect(); $('who').textContent = nick; hello(); paint();
+  try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && nick) try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {} });
+$('join').onsubmit = e => { e.preventDefault(); enter($('nick').value); };
+$('nick').value = mem.get('nick') || ''; if (!room) $('codeBox').hidden = false; connect();
+if (room && mem.get('room') === room && mem.get('nick')) enter(mem.get('nick')); else if (!embedded) $('nick').focus();
+if (embedded && !nick) enter('You');
+}</script><script src="tree.js" defer></script>
+</body></html>
