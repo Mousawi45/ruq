@@ -40,29 +40,41 @@ function push() {
   if (q && (ph === 'open' || ph === 'closed')) Object.assign(o, { k: q.k, q: q.q, dur: q.dur, left: Math.max(0, (endAt - Date.now()) / 1000) }, q.o && { o: q.o }, q.pick && { pick: q.pick });
   bus.send('s', o, true, 's');
 }
-const pushNotes = () => cur && !off && bus.send('n-' + S.key, { i: S.step, ph, c: Object.keys(S.ans[cur.id] || {}).length, j: inRoom().length, start: S.start, up: bus.up }, true, 'n');
+const pushNotes = () => cur && !off && bus.send('n-' + S.key, { i: S.step, ph, c: Object.keys(S.ans[cur.id] || {}).length, j: inRoom().length, start: S.start, sl: slideAt, ev: cur.ev ? 1 : 0, up: bus.up }, true, 'n');
 setInterval(() => { if (ph === 'open') push(); pushNotes(); }, 4000);
 setInterval(() => { if (ph !== 'open') push(); }, 15000);
 setInterval(() => joined(), 5000);
 
 // ---------- flow ----------
+// ---------- slide count and time taken ----------
+const TOTAL = 35, mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); let slideAt = Date.now(), slideId = null;
+const clockIn = () => { const t = Date.now(); if (slideId && slideId !== 'lobby') { S.tm = S.tm || {}; S.tm[slideId] = (S.tm[slideId] || 0) + (t - slideAt) / 1000; } slideAt = t; slideId = cur.id; clock(); };
+function clock() { const e = S.start ? (Date.now() - S.start) / 1000 : 0; $('tim').innerHTML = S.step && S.start ? `Slide ${S.step} / ${DECK.length - 1}<b class="${e > TOTAL * 60 ? 'over' : ''}">${mmss(e)}</b>` : ''; }
+setInterval(clock, 1000);
 const later = (f, ms) => timers.push(setTimeout(f, ms));
 function go(i) {
   if (off) return;
   timers.forEach(clearTimeout); timers = []; S.step = Math.max(0, Math.min(DECK.length - 1, i)); cur = DECK[S.step];
   if (cur.q && S.done[cur.id] && S.hand[cur.id] === undefined && !Object.keys(S.ans[cur.id] || {}).length) wipe(cur.id); // nobody voted last time: ask again
-  if (S.step > 0 && !S.start) S.start = Date.now();
-  ph = cur.q ? (S.done[cur.id] ? 'reveal' : 'open') : 'idle'; vitals(cur.v === undefined ? target : cur.v); lift(cur.acu); $('src').textContent = cur.src || ''; $('sec').textContent = cur.sec; $('notes').textContent = cur.notes;
+  if (S.step > 0 && !S.start) S.start = Date.now(); clockIn();
+  ph = cur.q ? (S.done[cur.id] ? 'reveal' : 'open') : 'idle'; vitals(cur.v === undefined ? target : cur.v); lift(cur.acu); closeEv(); $('src').innerHTML = (cur.src ? `<span>${esc(cur.src)}</span>` : '') + (cur.ev ? `<button data-ev><em>EBM</em>${cur.ev.map(k => esc(EV[k].c)).join(' · ')}</button>` : ''); $('sec').textContent = cur.sec; $('notes').textContent = cur.notes;
   draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save();
 }
 function close() { if (ph !== 'open') return; ph = 'closed'; endAt = Math.min(endAt, Date.now()); counter(); push(); pushNotes(); }
 const wipe = id => { for (const k of ['done', 'got', 'ans', 'hand']) delete S[k][id]; S.rd[id] = (S.rd[id] || 0) + 1; };
-function fresh() { if (!Object.keys(S.done).length && !Object.keys(S.ans).length) return; Object.assign(S, { e: Date.now(), ans: {}, got: {}, done: {}, hand: {}, start: 0, last: null }); for (const p of P()) if (!live(p)) delete S.players[p]; }
-function next() { if (off) return; if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); if (S.step === 0) fresh(); go(S.step + 1); }
-const back = () => go(S.step - 1);
+function fresh() { if (!Object.keys(S.done).length && !Object.keys(S.ans).length) return; Object.assign(S, { e: Date.now(), ans: {}, got: {}, done: {}, hand: {}, start: 0, last: null, tm: {} }); slideId = null; for (const p of P()) if (!live(p)) delete S.players[p]; }
+function next() { if (off) return; if (evAt >= 0) return closeEv(); if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); if (S.step === 0) fresh(); go(S.step + 1); }
+const back = () => evAt >= 0 ? closeEv() : go(S.step - 1);
+// ---------- EBM: article header and data, one paper at a time ----------
+let evAt = -1; const closeEv = () => { evAt = -1; $('ev').classList.remove('on'); };
+function evidence() {
+  if (!cur.ev || ph === 'open' || off) return; if (++evAt >= cur.ev.length) return closeEv(); const k = cur.ev[evAt], e = EV[k];
+  $('ev').innerHTML = `<div class="hd">${EVPIC.includes(k) ? `<img src="ev/${k}.webp" alt="${esc(e.t)}">` : `<small>${esc(e.j)}</small><b>${esc(e.t)}</b><span>${esc(e.a)} PMID ${e.pm}</span>`}</div><p class="kd"><em>EBM</em><b>${esc(e.k)}.</b> ${esc(e.n)}.</p><div class="st" style="--n:${e.s.length}">${e.s.map(x => `<div><strong>${x[0]}</strong><p>${x[1]}</p></div>`).join('')}</div><p class="us">${e.u}</p><small class="ct">${esc(e.a)} ${esc(e.j)}. ${e.doi ? 'doi.org/' + esc(e.doi) : 'PMID ' + e.pm}${cur.ev.length > 1 ? `<i>${evAt + 1} of ${cur.ev.length}</i>` : ''}</small>`;
+  $('ev').classList.add('on');
+}
 function reopen() { if (!cur.q || off) return; wipe(cur.id); go(S.step); }
 function more() { if (cur.q && (ph === 'open' || ph === 'closed')) { timers.forEach(clearTimeout); timers = []; ph = 'open'; endAt = Math.max(endAt, Date.now()) + 15000; later(close, endAt - Date.now()); push(); counter(); } }
-function cmd(c) { const f = { next, back, more, again: reopen }[c]; if (f) f(); }
+function cmd(c) { const f = { next, back, more, again: reopen, ev: evidence }[c]; if (f) f(); }
 
 // ---------- scoring ----------
 const near = (p, q) => { const x = p[0] * 400, w = p[1] * 480; let m = 1e9; for (let i = 0; i < q.zone.length - 1; i++) { const [a, b] = [q.zone[i], q.zone[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (w - a[1]) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(x - a[0] - t * dx, w - a[1] - t * dy)); } return m <= q.rad; };
@@ -123,7 +135,7 @@ function joined() {
   const c = inRoom().length; $('join').textContent = c ? c + ' joined' : ''; if (cur && cur.kind === 'lobby') { $('jn').textContent = c; const box = $('chips'); for (const b of [...box.children]) if (!live(b.dataset.hide)) { shown.delete(b.dataset.hide); b.remove(); } for (const p of inRoom()) if (!shown.has(p) && !S.players[p].hid) { shown.add(p); const b = document.createElement('button'); b.className = 'new'; b.dataset.hide = p; b.textContent = S.players[p].n; box.prepend(b); while (box.children.length > 42) box.lastChild.remove(); } } counter();
 }
 function counter() { const c = $('cn'); if (!c) return; const a = Object.keys(S.ans[cur.id] || {}).length, j = Math.max(a, inRoom().length); c.textContent = a; $('of').textContent = j ? 'of ' + j + ' answered' : 'answered'; c.style.color = j && a >= j ? 'var(--gr)' : ''; if (ph === 'closed') $('clk').textContent = 'Time is up'; }
-document.addEventListener('click', e => { const h = e.target.dataset && e.target.dataset.hide; if (h) { S.players[h].hid = 1; e.target.closest('.pod') ? draw() : e.target.remove(); save(); } });
+document.addEventListener('click', e => { if (e.target.closest('#src [data-ev], #ev')) { e.target.closest('button')?.blur(); return evidence(); } const h = e.target.dataset && e.target.dataset.hide; if (h) { S.players[h].hid = 1; e.target.closest('.pod') ? draw() : e.target.remove(); save(); } });
 
 // ---------- monitor ----------
 let now = null, target = null, from = null, t0 = 0; const g = $('ecg').getContext('2d');
@@ -165,12 +177,12 @@ const remote = () => { const u = new URL('notes.html', location.href); u.search 
 const phone = () => { document.body.classList.toggle('phone'); $('side').innerHTML = document.body.classList.contains('phone') ? `<iframe src="${PHONE}" title="What the audience sees on a phone"></iframe>` : ''; fit(); };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
 const notes = () => $('notes').classList.toggle('on');
-function jump() { const j = $('jump'); j.classList.toggle('on'); if (!j.classList.contains('on')) return; let s = '', h = '<button data-new="1">Start a new session (clears names and votes)</button>'; DECK.forEach((d, i) => { if (d.sec !== s) h += `<p>${s = d.sec}</p>`; h += `<button data-go="${i}" class="${i === S.step ? 'cur' : ''}">${esc(d.t)}${d.skip ? ' (skip if late)' : ''}${d.q ? S.done[d.id] ? ' · voted' : ' · vote' : ''}</button>`; }); j.innerHTML = h + '<p>Keys: → next, ← back, T 15 more seconds, Q show code, R vote again, 1–6 show of hands, N notes, P phone remote, V audience phone, D rehearsal, S monitor sound, G show or hide the residents and consultants split, F full screen, J this list</p>'; }
+function jump() { const j = $('jump'); j.classList.toggle('on'); if (!j.classList.contains('on')) return; let s = '', h = '<button data-new="1">Start a new session (clears names and votes)</button>'; DECK.forEach((d, i) => { if (d.sec !== s) h += `<p>${s = d.sec}</p>`; h += `<button data-go="${i}" class="${i === S.step ? 'cur' : ''}">${esc(d.t)}${d.skip ? ' (skip if late)' : ''}${d.q ? S.done[d.id] ? ' · voted' : ' · vote' : ''}${(S.tm || {})[d.id] ? `<span>${mmss(S.tm[d.id])} of ${mmss(d.secs)}</span>` : ''}</button>`; }); j.innerHTML = h + '<p>Keys: → next, ← back, T 15 more seconds, Q show code, R vote again, 1–6 show of hands, N notes, P phone remote, V audience phone, D rehearsal, S monitor sound, E show the EBM article and its data, C hide or show the slide count and clock, G show or hide the residents and consultants split, F full screen, J this list</p>'; }
 $('jump').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.new) { if (b.dataset.sure) { off = true; store.set({ ...blank(), room: S.room, key: S.key, saved: Date.now() }); location.reload(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to clear everything'; } return; } jump(); go(+b.dataset.go); };
 const hand = i => { if (!cur.q || cur.q.k !== 'choice' || i >= cur.q.o.length || ph === 'reveal') return; S.hand[cur.id] = i; ph = 'closed'; reveal(); };
-const K = { ArrowRight: next, PageDown: next, ' ': next, Enter: next, ArrowDown: next, ArrowLeft: back, PageUp: back, ArrowUp: back, q: toggleQR, n: notes, v: phone, d: rehearse, r: reopen, t: more, f: full, j: jump, p: remote, s: () => sound = !sound, g: () => { showSplit = !showSplit; draw(); }, Escape: () => { $('qrbox').classList.remove('on'); $('jump').classList.remove('on'); } };
+const K = { ArrowRight: next, PageDown: next, ' ': next, Enter: next, ArrowDown: next, ArrowLeft: back, PageUp: back, ArrowUp: back, q: toggleQR, n: notes, v: phone, d: rehearse, r: reopen, t: more, f: full, j: jump, p: remote, e: evidence, c: () => $('tim').classList.toggle('off'), s: () => sound = !sound, g: () => { showSplit = !showSplit; draw(); }, Escape: () => { $('qrbox').classList.remove('on'); $('jump').classList.remove('on'); closeEv(); } };
 addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const f = K[e.key.length > 1 ? e.key : e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); } else if (/^[1-6]$/.test(e.key)) hand(e.key - 1); });
-[['Back', back], ['Next', next, 'go'], ['+15 s', more], ['Code', toggleQR], ['Notes', notes], ['Phone', phone], ['Slides', jump], ['Rehearsal', rehearse], ['Full screen', full]].forEach(([t, f, c]) => { const b = document.createElement('button'); b.textContent = t; if (c) b.className = c; b.onclick = e => { f(); e.currentTarget.blur(); }; $('ctl').append(b); });
+[['Back', back], ['Next', next, 'go'], ['+15 s', more], ['EBM', evidence], ['Code', toggleQR], ['Notes', notes], ['Phone', phone], ['Slides', jump], ['Rehearsal', rehearse], ['Full screen', full]].forEach(([t, f, c]) => { const b = document.createElement('button'); b.textContent = t; if (c) b.className = c; b.onclick = e => { f(); e.currentTarget.blur(); }; $('ctl').append(b); });
 const again = document.createElement('button'); again.textContent = 'Vote again'; again.hidden = true; again.onclick = () => { reopen(); again.blur(); }; $('ctl').children[1].after(again);
 // Only one big screen at a time: the newest tab takes over, older ones step aside.
 if (!PREVIEW && window.BroadcastChannel) {
