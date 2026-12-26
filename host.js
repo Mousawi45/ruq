@@ -2,12 +2,16 @@
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const qs = new URLSearchParams(location.search), PREVIEW = !/github\.io$|^localhost$|^127\.|\.test$/.test(location.hostname), PHONE = 'index.html'; /*PHONE*/
 const FLOORS = ['RUQ', 'Ward', 'HDU', 'ICU'], FCOL = ['#6fdc8c', '#e6d35a', '#ffb454', '#ff5a4f'];
-const store = { get() { try { const s = JSON.parse(localStorage.getItem('ruq.host')); return s && Date.now() - s.saved < 6 * 36e5 ? s : null; } catch { return null; } }, set(s) { try { localStorage.setItem('ruq.host', JSON.stringify(s)); } catch {} } };
-const blank = () => ({ room: rid(5), key: rid(14), e: Date.now(), step: 0, players: {}, ans: {}, got: {}, done: {}, hand: {}, start: 0 });
-let S = (!qs.has('new') && !PREVIEW && store.get()) || blank(), n = Date.now(), y = 0, ph = 'idle', endAt = 0, bots = false, timers = [], cur, dirty = 0;
+const store = { get() { try { const s = JSON.parse(localStorage.getItem('ruq.host')); return s || null; } catch { return null; } }, set(s) { try { localStorage.setItem('ruq.host', JSON.stringify(s)); } catch {} } };
+const blank = () => ({ room: rid(5), key: rid(14), e: Date.now(), step: 0, players: {}, ans: {}, got: {}, done: {}, hand: {}, rd: {}, start: 0 });
+// The room code stays the same on this computer, so old links and QR codes keep working. Names and votes older than an hour are dropped.
+const load = () => { const s = PREVIEW ? null : store.get(); if (!s) return blank(); return qs.has('new') || Date.now() - s.saved > 36e5 ? { ...blank(), room: s.room, key: s.key } : { ...blank(), ...s }; };
+let S = load(), off = false, here = new Map(), n = Date.now(), y = Date.now() % 1e6, ph = 'idle', endAt = 0, bots = false, timers = [], cur, dirty = 0;
 S.e = S.e || Date.now();
-const save = () => { if (PREVIEW) return; const c = { ...S, saved: Date.now() }; if (bots) return; clearTimeout(dirty); dirty = setTimeout(() => store.set(c), 250); };
+const save = () => { if (PREVIEW || bots || off) return; clearTimeout(dirty); dirty = setTimeout(() => { if (!off && !bots) store.set({ ...S, saved: Date.now() }); }, 250); };
 const isBot = p => p.startsWith('b-'), P = () => Object.keys(S.players), scored = q => q && !q.free;
+// A phone counts while it keeps saying hello (every 25 s). Closed pages drop out.
+const live = p => isBot(p) || Date.now() - (here.get(p) || 0) < 8e4, inRoom = () => P().filter(live);
 const brokers = PREVIEW ? [] : qs.get('b') ? qs.get('b').split(',') : null;
 const bus = new Bus(S.room, ['a', 'c-' + S.key], onMsg, (up, fresh) => { $('link').className = up ? 'on' : ''; if (fresh) { y++; push(); pushNotes(); } }, brokers, true);
 bus.onKid = () => { push(); if (S.last) bus.send('r', S.last, true, 'r'); };
@@ -17,11 +21,13 @@ const qr = t => { const q = qrcode(0, 'M'); q.addData(t); q.make(); const c = q.
 let shown = new Set(), showSplit = false;
 // ---------- messages ----------
 function onMsg(t, o) {
+  if (off) return;
   if (t[0] === 'c') return cmd(o.c);
   if (t !== 'a' || typeof o.p !== 'string' || !/^[A-Z0-9]{6}$/.test(o.p)) return;
+  if (o.bye) { here.delete(o.p); return joined(); } here.set(o.p, Date.now());
   if (!S.players[o.p]) { if (P().length >= 800) return; S.players[o.p] = {}; }
   const pl = S.players[o.p]; pl.n = String(o.n || 'Guest').replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14) || 'Guest';
-  if (o.id) take(o.p, o.id, o.v); joined(); save();
+  if (o.id && (o.w === undefined || o.w === (S.rd[o.id] || 0))) take(o.p, o.id, o.v); joined(); save();
 }
 function take(p, id, v) {
   if (!cur.q || cur.id !== id || !(ph === 'open' || ph === 'closed')) return; const k = cur.q.k, int = x => Number.isInteger(x);
@@ -30,28 +36,33 @@ function take(p, id, v) {
   if (id === 'who') S.players[p].g = v; counter();
 }
 function push() {
-  if (!cur) return; const q = cur.q, o = { e: S.e, n: ++n, y, id: cur.id, ph: q ? ph : cur.kind === 'lobby' ? 'lobby' : cur.kind === 'end' ? 'end' : 'idle' };
+  if (!cur || off) return; again.hidden = !(cur.q && ph !== 'open'); const q = cur.q, o = { e: S.e, n: ++n, y, id: cur.id, w: S.rd[cur.id] || 0, ph: q ? ph : cur.kind === 'lobby' ? 'lobby' : cur.kind === 'end' ? 'end' : 'idle' };
   if (q && (ph === 'open' || ph === 'closed')) Object.assign(o, { k: q.k, q: q.q, dur: q.dur, left: Math.max(0, (endAt - Date.now()) / 1000) }, q.o && { o: q.o }, q.pick && { pick: q.pick });
   bus.send('s', o, true, 's');
 }
-const pushNotes = () => cur && bus.send('n-' + S.key, { i: S.step, ph, c: Object.keys(S.ans[cur.id] || {}).length, j: P().length, start: S.start, up: bus.up }, true, 'n');
+const pushNotes = () => cur && !off && bus.send('n-' + S.key, { i: S.step, ph, c: Object.keys(S.ans[cur.id] || {}).length, j: inRoom().length, start: S.start, up: bus.up }, true, 'n');
 setInterval(() => { if (ph === 'open') push(); pushNotes(); }, 4000);
 setInterval(() => { if (ph !== 'open') push(); }, 15000);
+setInterval(() => joined(), 5000);
 
 // ---------- flow ----------
 const later = (f, ms) => timers.push(setTimeout(f, ms));
 function go(i) {
+  if (off) return;
   timers.forEach(clearTimeout); timers = []; S.step = Math.max(0, Math.min(DECK.length - 1, i)); cur = DECK[S.step];
+  if (cur.q && S.done[cur.id] && S.hand[cur.id] === undefined && !Object.keys(S.ans[cur.id] || {}).length) wipe(cur.id); // nobody voted last time: ask again
   if (S.step > 0 && !S.start) S.start = Date.now();
   ph = cur.q ? (S.done[cur.id] ? 'reveal' : 'open') : 'idle'; vitals(cur.v === undefined ? target : cur.v); lift(cur.acu); $('src').textContent = cur.src || ''; $('sec').textContent = cur.sec; $('notes').textContent = cur.notes;
   draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save();
 }
 function close() { if (ph !== 'open') return; ph = 'closed'; endAt = Math.min(endAt, Date.now()); counter(); push(); pushNotes(); }
-function next() { if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); go(S.step + 1); }
+const wipe = id => { for (const k of ['done', 'got', 'ans', 'hand']) delete S[k][id]; S.rd[id] = (S.rd[id] || 0) + 1; };
+function fresh() { if (!Object.keys(S.done).length && !Object.keys(S.ans).length) return; Object.assign(S, { e: Date.now(), ans: {}, got: {}, done: {}, hand: {}, start: 0, last: null }); for (const p of P()) if (!live(p)) delete S.players[p]; }
+function next() { if (off) return; if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); if (S.step === 0) fresh(); go(S.step + 1); }
 const back = () => go(S.step - 1);
-function reopen() { if (!cur.q) return; delete S.done[cur.id]; delete S.got[cur.id]; delete S.ans[cur.id]; delete S.hand[cur.id]; go(S.step); }
+function reopen() { if (!cur.q || off) return; wipe(cur.id); go(S.step); }
 function more() { if (cur.q && (ph === 'open' || ph === 'closed')) { timers.forEach(clearTimeout); timers = []; ph = 'open'; endAt = Math.max(endAt, Date.now()) + 15000; later(close, endAt - Date.now()); push(); counter(); } }
-function cmd(c) { ({ next, back, more })[c] && ({ next, back, more })[c](); }
+function cmd(c) { const f = { next, back, more, again: reopen }[c]; if (f) f(); }
 
 // ---------- scoring ----------
 const near = (p, q) => { const x = p[0] * 400, w = p[1] * 480; let m = 1e9; for (let i = 0; i < q.zone.length - 1; i++) { const [a, b] = [q.zone[i], q.zone[i + 1]], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (w - a[1]) * dy) / (dx * dx + dy * dy))); m = Math.min(m, Math.hypot(x - a[0] - t * dx, w - a[1] - t * dy)); } return m <= q.rad; };
@@ -60,7 +71,7 @@ const totals = () => { const T = {}; for (const id in S.got) for (const p in S.g
 function reveal() {
   const q = cur.q, A = S.ans[cur.id] || {}; ph = 'reveal'; S.done[cur.id] = 1; const g = {};
   if (scored(q)) { for (const p in A) { const f = frac(q, A[p].v); g[p] = f ? Math.round((600 + 400 * (1 - A[p].t)) * f) : 0; } S.got[cur.id] = g; }
-  const T = totals(), order = P().sort((a, b) => (T[b] || 0) - (T[a] || 0)), s = {}; let rank = 0, prev = -1;
+  const T = totals(), order = P().filter(p => live(p) || T[p]).sort((a, b) => (T[b] || 0) - (T[a] || 0)), s = {}; let rank = 0, prev = -1;
   order.forEach((p, i) => { const t = T[p] || 0; if (t !== prev) { rank = i + 1; prev = t; } if (!isBot(p)) s[p] = [t, rank, order.length, A[p] ? (g[p] || 0) : -1]; });
   S.last = { id: cur.id, free: q.free ? 1 : 0, a: q.right || (q.o && Number.isInteger(q.ans) ? q.o[q.ans] : ''), s }; bus.send('r', S.last, true, 'r'); push(); pushNotes(); draw(true); save();
 }
@@ -76,7 +87,7 @@ const foot = () => `<div class="foot"><div class="tb"><b id="tb"></b></div><div 
 function draw(fresh) {
   const m = $('main'), q = cur.q, A = S.ans[cur.id] || {}, N = Object.keys(A).length, R = ph === 'reveal';
   if (cur.kind === 'lobby') { m.innerHTML = `<div class="lobby"><div class="qr">${PREVIEW ? '<div style="color:#071114;font-size:42px;font-weight:700;line-height:1.2;height:100%;display:grid;place-items:center;text-align:center">The QR code appears here once the site is live</div>' : qr(joinURL())}</div><div><h1>Scan. Nickname. Go.</h1><p class="u">${PREVIEW ? 'Rehearsal with simulated doctors' : `Or open ${esc(joinURL().replace(/^https?:\/\//, '').replace(/\?.*/, ''))}<br>and enter <b>${S.room}</b>`}</p><p class="n"><b id="jn">0</b>in the room</p><div class="chips" id="chips"></div></div></div>`; shown = new Set(); return joined(); }
-  if (cur.kind === 'open') { const c = P().length; m.innerHTML = `<div class="open"><p>It is 02:00. RUQ pain.</p><p>Three patients. ${c > 1 ? c + ' doctors.' : 'One room.'}</p><p>You decide what happens next.</p><div><h1>RUQ to <em>ICU</em></h1><span>Hepatobiliary emergencies, decided by the room</span><span>Dr. Musawi Al Taha, Emergency Medicine Resident (R3), Eastern Health Cluster</span></div></div>`; return; }
+  if (cur.kind === 'open') { const c = inRoom().length; m.innerHTML = `<div class="open"><p>It is 02:00. RUQ pain.</p><p>Three patients. ${c > 1 ? c + ' doctors.' : 'One room.'}</p><p>You decide what happens next.</p><div><h1>RUQ to <em>ICU</em></h1><span>Hepatobiliary emergencies, decided by the room</span><span>Dr. Musawi Al Taha, Emergency Medicine Resident (R3), Eastern Health Cluster</span></div></div>`; return; }
   if (cur.kind === 'myth') { const c = tally(q, A), a = pc(c[0], N); m.innerHTML = `<div class="mythq"><h1>${q.q}</h1>${R ? `<div class="verd ${q.ans ? 'f' : 'm'}">${q.ans ? 'Fact' : 'Myth'}</div><p class="why">${q.why}</p>${N ? `<div class="vs"><div style="flex-basis:${Math.max(20, Math.min(80, a))}%">Myth ${a}%</div><div style="flex:1">Fact ${100 - a}%</div></div>` : ''}` : foot()}</div>`; if (!R) counter(); return; }
   if (cur.kind === 'report') return report(m); if (cur.kind === 'podium') return podium(m);
   if (!q) { m.innerHTML = cur.html; return; }
@@ -109,9 +120,9 @@ function report(m) {
 }
 function podium(m) { const T = totals(), top = P().filter(p => T[p] && !S.players[p].hid).sort((a, b) => T[b] - T[a]).slice(0, 5); m.innerHTML = `<h1>Top of the room</h1><div class="pod">${top.map((p, i) => `<div class="${i ? '' : 'g'}" style="animation-delay:${(top.length - 1 - i) * .7}s"><i>${i + 1}</i><span><button data-hide="${p}">${esc(S.players[p].n)}</button></span><b>${T[p].toLocaleString('en')}</b></div>`).join('') || '<p>No scores yet.</p>'}</div>`; }
 function joined() {
-  const c = P().length; $('join').textContent = c ? c + ' joined' : ''; if (cur && cur.kind === 'lobby') { $('jn').textContent = c; const box = $('chips'); for (const p of P()) if (!shown.has(p) && !S.players[p].hid) { shown.add(p); const b = document.createElement('button'); b.className = 'new'; b.dataset.hide = p; b.textContent = S.players[p].n; box.prepend(b); while (box.children.length > 42) box.lastChild.remove(); } } counter();
+  const c = inRoom().length; $('join').textContent = c ? c + ' joined' : ''; if (cur && cur.kind === 'lobby') { $('jn').textContent = c; const box = $('chips'); for (const b of [...box.children]) if (!live(b.dataset.hide)) { shown.delete(b.dataset.hide); b.remove(); } for (const p of inRoom()) if (!shown.has(p) && !S.players[p].hid) { shown.add(p); const b = document.createElement('button'); b.className = 'new'; b.dataset.hide = p; b.textContent = S.players[p].n; box.prepend(b); while (box.children.length > 42) box.lastChild.remove(); } } counter();
 }
-function counter() { const c = $('cn'); if (!c) return; const a = Object.keys(S.ans[cur.id] || {}).length, j = P().length; c.textContent = a; $('of').textContent = j ? 'of ' + j + ' answered' : 'answered'; c.style.color = j && a >= j ? 'var(--gr)' : ''; if (ph === 'closed') $('clk').textContent = 'Time is up'; }
+function counter() { const c = $('cn'); if (!c) return; const a = Object.keys(S.ans[cur.id] || {}).length, j = Math.max(a, inRoom().length); c.textContent = a; $('of').textContent = j ? 'of ' + j + ' answered' : 'answered'; c.style.color = j && a >= j ? 'var(--gr)' : ''; if (ph === 'closed') $('clk').textContent = 'Time is up'; }
 document.addEventListener('click', e => { const h = e.target.dataset && e.target.dataset.hide; if (h) { S.players[h].hid = 1; e.target.closest('.pod') ? draw() : e.target.remove(); save(); } });
 
 // ---------- monitor ----------
@@ -154,12 +165,18 @@ const remote = () => { const u = new URL('notes.html', location.href); u.search 
 const phone = () => { document.body.classList.toggle('phone'); $('side').innerHTML = document.body.classList.contains('phone') ? `<iframe src="${PHONE}" title="What the audience sees on a phone"></iframe>` : ''; fit(); };
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
 const notes = () => $('notes').classList.toggle('on');
-function jump() { const j = $('jump'); j.classList.toggle('on'); if (!j.classList.contains('on')) return; let s = '', h = ''; DECK.forEach((d, i) => { if (d.sec !== s) h += `<p>${s = d.sec}</p>`; h += `<button data-go="${i}" class="${i === S.step ? 'cur' : ''}">${esc(d.t)}${d.skip ? ' (skip if late)' : ''}${d.q ? S.done[d.id] ? ' · voted' : ' · vote' : ''}</button>`; }); j.innerHTML = h + '<p>Keys: → next, ← back, T 15 more seconds, Q show code, R redo vote, 1–6 show of hands, N notes, P phone remote, V audience phone, D rehearsal, S monitor sound, G show or hide the residents and consultants split, F full screen, J this list</p><button data-new="1">Start a new session (clears names and votes)</button>'; }
-$('jump').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.new) { if (b.dataset.sure) { try { localStorage.removeItem('ruq.host'); } catch {} clearTimeout(dirty); location.search = ''; location.reload(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to clear everything'; } return; } jump(); go(+b.dataset.go); };
+function jump() { const j = $('jump'); j.classList.toggle('on'); if (!j.classList.contains('on')) return; let s = '', h = '<button data-new="1">Start a new session (clears names and votes)</button>'; DECK.forEach((d, i) => { if (d.sec !== s) h += `<p>${s = d.sec}</p>`; h += `<button data-go="${i}" class="${i === S.step ? 'cur' : ''}">${esc(d.t)}${d.skip ? ' (skip if late)' : ''}${d.q ? S.done[d.id] ? ' · voted' : ' · vote' : ''}</button>`; }); j.innerHTML = h + '<p>Keys: → next, ← back, T 15 more seconds, Q show code, R vote again, 1–6 show of hands, N notes, P phone remote, V audience phone, D rehearsal, S monitor sound, G show or hide the residents and consultants split, F full screen, J this list</p>'; }
+$('jump').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.new) { if (b.dataset.sure) { off = true; store.set({ ...blank(), room: S.room, key: S.key, saved: Date.now() }); location.reload(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to clear everything'; } return; } jump(); go(+b.dataset.go); };
 const hand = i => { if (!cur.q || cur.q.k !== 'choice' || i >= cur.q.o.length || ph === 'reveal') return; S.hand[cur.id] = i; ph = 'closed'; reveal(); };
 const K = { ArrowRight: next, PageDown: next, ' ': next, Enter: next, ArrowDown: next, ArrowLeft: back, PageUp: back, ArrowUp: back, q: toggleQR, n: notes, v: phone, d: rehearse, r: reopen, t: more, f: full, j: jump, p: remote, s: () => sound = !sound, g: () => { showSplit = !showSplit; draw(); }, Escape: () => { $('qrbox').classList.remove('on'); $('jump').classList.remove('on'); } };
 addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const f = K[e.key.length > 1 ? e.key : e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); } else if (/^[1-6]$/.test(e.key)) hand(e.key - 1); });
 [['Back', back], ['Next', next, 'go'], ['+15 s', more], ['Code', toggleQR], ['Notes', notes], ['Phone', phone], ['Slides', jump], ['Rehearsal', rehearse], ['Full screen', full]].forEach(([t, f, c]) => { const b = document.createElement('button'); b.textContent = t; if (c) b.className = c; b.onclick = e => { f(); e.currentTarget.blur(); }; $('ctl').append(b); });
+const again = document.createElement('button'); again.textContent = 'Vote again'; again.hidden = true; again.onclick = () => { reopen(); again.blur(); }; $('ctl').children[1].after(again);
+// Only one big screen at a time: the newest tab takes over, older ones step aside.
+if (!PREVIEW && window.BroadcastChannel) {
+  const ch = new BroadcastChannel('ruq-host'); ch.onmessage = () => { if (off) return; off = true; clearTimeout(dirty); timers.forEach(clearTimeout); ph = 'idle'; const d = document.createElement('button'); d.id = 'dup'; d.innerHTML = '<b>The big screen is open in another tab</b>Close this tab, or click here to use this one instead.'; d.onclick = () => location.reload(); document.body.append(d); };
+  ch.postMessage(1);
+}
 let hide; const wake = () => { $('ctl').classList.add('on'); document.body.style.cursor = ''; clearTimeout(hide); hide = setTimeout(() => { $('ctl').classList.remove('on'); document.body.style.cursor = 'none'; }, 2500); }; addEventListener('pointermove', wake); addEventListener('pointerdown', wake);
 function fit() { const v = $('view'), port = innerHeight > innerWidth, w = v.clientWidth, h = v.clientHeight - (port ? 64 : 0), s = Math.min(w / 1920, h / 1080); $('stage').style.transform = `translate(${(w - 1920 * s) / 2}px,${(h - 1080 * s) / 2}px) scale(${s})`; }
 new ResizeObserver(fit).observe($('view')); fit(); go(S.step); requestAnimationFrame(frame); joined();

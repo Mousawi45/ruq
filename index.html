@@ -55,7 +55,7 @@ const mem = { get(k) { try { return localStorage.getItem('ruq.' + k); } catch { 
 const embedded = window.parent !== window, q = new URLSearchParams(location.search);
 let room = (q.get('r') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); if (embedded) room = 'DEMO';
 let pid = mem.get('pid'); if (!pid) { pid = rid(6); mem.set('pid', pid); }
-let nick = '', bus, st = null, mine = {}, sync = null, res = null, score = [0, 0], raf, sent = false, key = '';
+let nick = '', bus, st = null, mine = {}, sync = null, res = null, score = [0, 0], raf, sent = false, key = '', round = {};
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch {} };
 
@@ -63,19 +63,22 @@ function connect() {
   if (bus || !room) return;
   const brokers = q.get('b') ? q.get('b').split(',') : null;
   bus = new Bus(room, ['s', 'r'], onMsg, n => { $('dot').className = n ? 'on' : ''; paintMsg(); }, brokers);
-  bus.onAck = k => { if (st && k === 'a' + st.id) { sent = true; paintMsg(); } };
+  bus.onAck = k => { if (st && k === 'a' + st.id + '.' + st.w) { sent = true; paintMsg(); } };
 }
 function onMsg(t, o) {
   if (t === 's') {
     if (st && (o.e < st.e || (o.e === st.e && o.n < st.n))) return;
-    const fresh = !st || st.id !== o.id || st.ph !== o.ph || st.e !== o.e; o.at = performance.now(); if (st && st.id === o.id && st.ph === 'open' && o.ph === 'open') { const a = st.left - (o.at - st.at) / 1000; if (Math.abs(a - o.left) < 1.2) { o.left = st.left; o.at = st.at; } }
-    if (st && st.e !== o.e) mine = {}; st = o;
+    const fresh = !st || st.id !== o.id || st.ph !== o.ph || st.e !== o.e || st.w !== o.w; o.at = performance.now(); if (st && !fresh && o.ph === 'open') { const a = st.left - (o.at - st.at) / 1000; if (Math.abs(a - o.left) < 1.2) { o.left = st.left; o.at = st.at; } }
+    if (st && st.e !== o.e) { mine = {}; round = {}; res = null; score = [0, 0]; $('pts').textContent = ''; } if (round[o.id] !== o.w) { if (round[o.id] !== undefined) delete mine[o.id]; round[o.id] = o.w; } st = o;
     if (sync !== null && sync !== o.y && nick) setTimeout(() => { hello(); if (st.ph === 'open' && mine[st.id] !== undefined) vote(mine[st.id]); }, Math.random() * 1200);
     sync = o.y; if (nick && fresh) paint();
   } else if (t === 'r') { res = o; const s = o.s && o.s[pid]; if (s) { score = s; $('pts').textContent = s[0].toLocaleString('en') + ' pts'; } if (nick && st && st.ph !== 'open') paint(); }
 }
 const hello = () => bus.send('a', { p: pid, n: nick }, false, 'hi');
-function vote(v) { mine[st.id] = v; sent = false; bus.send('a', { p: pid, n: nick, id: st.id, v }, false, 'a' + st.id); paintMsg(); }
+setInterval(() => { if (nick && bus && !document.hidden) hello(); }, 22000 + Math.random() * 6000);
+window.addEventListener('pagehide', () => { if (nick && bus) bus.send('a', { p: pid, bye: 1 }, false, 'hi'); });
+window.addEventListener('pageshow', e => { if (e.persisted && nick && bus) hello(); });
+function vote(v) { mine[st.id] = v; sent = false; bus.send('a', { p: pid, n: nick, id: st.id, w: st.w, v }, false, 'a' + st.id + '.' + st.w); paintMsg(); }
 function paintMsg() {
   const m = $('msg'); if (!m || !st) return; const has = mine[st.id] !== undefined; m.className = '';
   if (!bus.up) m.textContent = 'Reconnecting. Your answer is kept.';
@@ -127,7 +130,7 @@ function enter(n) {
   mem.set('nick', nick); mem.set('room', room); connect(); $('who').textContent = nick; hello(); paint();
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && nick) try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {} });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && nick) hello(); if (!document.hidden && nick) try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {} });
 $('join').onsubmit = e => { e.preventDefault(); enter($('nick').value); };
 $('nick').value = mem.get('nick') || ''; if (!room) $('codeBox').hidden = false; connect();
 if (room && mem.get('room') === room && mem.get('nick')) enter(mem.get('nick')); else if (!embedded) $('nick').focus();
