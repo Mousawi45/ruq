@@ -36,7 +36,7 @@ function take(p, id, v) {
   if (id === 'who') S.players[p].g = v; counter();
 }
 function push() {
-  if (!cur || off) return; again.hidden = !(cur.q && ph !== 'open' && ph !== 'clip'); film.hidden = !hasFilm(); const q = cur.q, o = { e: S.e, n: ++n, y, id: cur.id, w: S.rd[cur.id] || 0, ph: q ? (ph === 'clip' ? 'idle' : ph) : cur.kind === 'lobby' ? 'lobby' : cur.kind === 'end' ? 'end' : 'idle' };
+  if (!cur || off) return; again.hidden = !(cur.q && ph !== 'open' && ph !== 'clip' && ph !== 'read'); film.hidden = !hasFilm(); const q = cur.q, o = { e: S.e, n: ++n, y, id: cur.id, w: S.rd[cur.id] || 0, ph: q ? (ph === 'clip' ? 'idle' : ph) : cur.kind === 'lobby' ? 'lobby' : cur.kind === 'end' ? 'end' : 'idle' };
   if (q && (ph === 'open' || ph === 'closed')) Object.assign(o, { k: q.k, q: q.q, dur: q.dur, left: Math.max(0, (endAt - Date.now()) / 1000) }, q.o && { o: q.o }, q.pick && { pick: q.pick });
   bus.send('s', o, true, 's');
 }
@@ -62,7 +62,10 @@ function go(i) {
   if (cur.clip && ph !== 'reveal' && !S.seen[cur.id] && canPlay(cur.clip)) { S.seen[cur.id] = 1; ph = 'clip'; $('main').innerHTML = ''; playClip(cur.clip, cur.cap, () => { ph = cur.q ? 'open' : 'idle'; begin(); }); push(); pushNotes(); save(); return; }
   begin();
 }
-function begin() { draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save(); }
+// Cases with highlights: 5 seconds to read, then the highlights and the vote start together (or on a forward click).
+const READ = 5000; let readAt = 0, skipRead = false;
+function openVote() { if (ph !== 'read') return; ph = 'open'; const w = document.querySelector('.wait'); if (w) w.classList.remove('wait'); begin(true); }
+function begin(drawn) { if (!drawn && ph === 'open' && !skipRead && cur.html.includes('<mark>')) { ph = 'read'; readAt = Date.now() + READ; later(openVote, READ); } skipRead = false; if (!drawn) draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save(); }
 // ---------- short AI-generated videos: arrivals, and the ending the room voted for ----------
 // A video that hasn't loaded or won't play is skipped, so it can never hold up the session.
 const VID = {}, NAMES = [...new Set(DECK.flatMap(d => [d.clip, d.bg, ...(d.q && d.q.end || [])]).filter(Boolean))];
@@ -80,20 +83,20 @@ function endClip() { if (!clipOn) return; const d = clipDone; stopClip(); if (d)
 function background(n) { const b = $('bg'); const old = b.querySelector('video'); if (old) old.pause(); $('stage').classList.toggle('film', !!n && canPlay(n)); if (n && canPlay(n)) { b.replaceChildren(VID[n]); start(VID[n], () => {}); } else b.replaceChildren(); }
 const topVote = () => { const q = cur.q, h = S.hand[cur.id], A = S.ans[cur.id] || {}; if (h !== undefined) return h; if (!Object.keys(A).length) return -1; const c = tally(q, A); return c.indexOf(Math.max(...c)); };
 function ending() { const t = topVote(), q = cur.q; if (t < 0 || !canPlay(q.end[t])) return; playClip(q.end[t], q.fx[t][0]); }
-const watch = () => { if (clipOn) { clipOn.currentTime = 0; return; } if (cur.clip && canPlay(cur.clip) && (ph === 'open' || ph === 'closed')) { delete S.seen[cur.id]; wipe(cur.id); return go(S.step); } if (ph === 'open') return; if (cur.clip && canPlay(cur.clip)) playClip(cur.clip, cur.cap); else if (cur.q && cur.q.end && ph === 'reveal') ending(); else if (cur.bg) go(S.step); };
+const watch = () => { if (clipOn) { clipOn.currentTime = 0; return; } if (cur.clip && canPlay(cur.clip) && (ph === 'read' || ph === 'open' || ph === 'closed')) { delete S.seen[cur.id]; wipe(cur.id); return go(S.step); } if (ph === 'open') return; if (cur.clip && canPlay(cur.clip)) playClip(cur.clip, cur.cap); else if (cur.q && cur.q.end && ph === 'reveal') ending(); else if (cur.bg) go(S.step); };
 function close() { if (ph !== 'open') return; ph = 'closed'; endAt = Math.min(endAt, Date.now()); counter(); push(); pushNotes(); }
 const wipe = id => { for (const k of ['done', 'got', 'ans', 'hand']) delete S[k][id]; S.rd[id] = (S.rd[id] || 0) + 1; };
 function fresh() { Object.assign(S, { e: Date.now(), ans: {}, got: {}, done: {}, hand: {}, seen: {}, start: 0, last: null, tm: {} }); slideId = null; for (const p of P()) if (!live(p)) delete S.players[p]; }
-function next() { if (off) return; if (clipOn) return endClip(); if (evAt >= 0) return closeEv(); if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); if (S.step === 0) fresh(); go(S.step + 1); }
+function next() { if (off) return; if (clipOn) return endClip(); if (evAt >= 0) return closeEv(); if ($('qrbox').classList.contains('on')) return toggleQR(); if (ph === 'read') return openVote(); if (ph === 'open') return close(); if (ph === 'closed') return reveal(); if (S.step === 0) fresh(); go(S.step + 1); }
 const back = () => clipOn && ph === 'reveal' ? endClip() : evAt >= 0 ? closeEv() : go(S.step - 1);
 // ---------- EBM: article header and data, one paper at a time ----------
 let evAt = -1; const closeEv = () => { evAt = -1; $('ev').classList.remove('on'); };
 function evidence() {
-  if (!cur.ev || ph === 'open' || ph === 'clip' || clipOn || off) return; if (++evAt >= cur.ev.length) return closeEv(); const k = cur.ev[evAt], e = EV[k];
+  if (!cur.ev || ph === 'read' || ph === 'open' || ph === 'clip' || clipOn || off) return; if (++evAt >= cur.ev.length) return closeEv(); const k = cur.ev[evAt], e = EV[k];
   $('ev').innerHTML = `<div class="hd">${EVPIC.includes(k) ? `<img src="ev/${k}.webp" alt="${esc(e.t)}">` : `<small>${esc(e.j)}</small><b>${esc(e.t)}</b><span>${esc(e.a)} PMID ${e.pm}</span>`}</div><p class="kd"><em>EBM</em><b>${esc(e.k)}.</b> ${esc(e.n)}.</p><div class="st" style="--n:${e.s.length}">${e.s.map(x => `<div><strong>${x[0]}</strong><p>${x[1]}</p></div>`).join('')}</div><p class="us">${e.u}</p><small class="ct">${esc(e.a)} ${esc(e.j)}. ${e.doi ? 'doi.org/' + esc(e.doi) : 'PMID ' + e.pm}${cur.ev.length > 1 ? `<i>${evAt + 1} of ${cur.ev.length}</i>` : ''}</small>`;
   $('ev').classList.add('on');
 }
-function reopen() { if (!cur.q || off) return; wipe(cur.id); go(S.step); }
+function reopen() { if (!cur.q || off) return; wipe(cur.id); skipRead = true; go(S.step); }
 function more() { if (cur.q && (ph === 'open' || ph === 'closed')) { timers.forEach(clearTimeout); timers = []; ph = 'open'; endAt = Math.max(endAt, Date.now()) + 15000; later(close, endAt - Date.now()); push(); counter(); } }
 function cmd(c) { const f = { next, back, more, again: reopen, ev: evidence, film: watch }[c]; if (f) f(); }
 
@@ -135,7 +138,7 @@ function draw(fresh) {
     }
   } else if (q.k === 'slider') r = `<h2>${q.q}</h2>` + (R ? hist(q, A) : `<div class="big" style="margin:auto 0"><p style="font-size:38px">Drag the circle on your phone from 0 to 100%.</p></div>`);
   else if (q.k === 'tap') r = `<h2>${R ? q.th : q.q}</h2><div class="maps"><div class="map" id="map">${treeSVG()}${R ? `<svg viewBox="0 0 400 480" style="position:absolute;inset:0;width:100%;height:100%;z-index:2"><ellipse cx="${q.stone[0]}" cy="${q.stone[1]}" rx="${q.stone[2]}" ry="${q.stone[3]}" fill="#2b1a10" stroke="#fff" stroke-width="3"/></svg>` : ''}</div><div class="stack" style="justify-content:center">${R ? big(N ? pc(Object.values(A).filter(a => near(a.v, q)).length, N) + '%' : 'CHD', N ? q.tl : '') + `<p style="font-size:30px">${q.tp}</p>` : '<p style="font-size:36px">Tap the same picture on your phone.</p>'}</div></div>`;
-  m.innerHTML = `<div class="poll${R ? '' : ' wait'}">${cur.html}<div class="q">${r}${R ? '' : foot()}</div></div>`;
+  m.innerHTML = `<div class="poll${ph === 'read' ? ' wait' : ''}">${cur.html}<div class="q">${r}${R ? '' : foot()}</div></div>`;
   if (R && q.k === 'tap') heat(A, q, fresh); requestAnimationFrame(() => requestAnimationFrame(() => m.querySelectorAll('.opt u').forEach(u => u.style.transform = `scaleX(${u.dataset.w})`))); if (!R) counter();
 }
 const med = a => { a = [...a].sort((x, z) => x - z); return a.length ? a[Math.floor(a.length / 2)] : null; };
@@ -153,7 +156,7 @@ function report(m) {
 }
 function podium(m) { const T = totals(), top = P().filter(p => T[p] && !S.players[p].hid).sort((a, b) => T[b] - T[a]).slice(0, 5); m.innerHTML = `<h1>Top of the room</h1><div class="pod">${top.map((p, i) => `<div class="${i ? '' : 'g'}" style="animation-delay:${(top.length - 1 - i) * .7}s"><i>${i + 1}</i><span><button data-hide="${p}">${esc(S.players[p].n)}</button></span><b>${T[p].toLocaleString('en')}</b></div>`).join('') || '<p>No scores yet.</p>'}</div>`; }
 function joined() {
-  const c = inRoom().length; $('join').textContent = c ? c + ' joined' : ''; if (cur && cur.kind === 'lobby') { $('jn').textContent = c; const box = $('chips'); for (const b of [...box.children]) if (!live(b.dataset.hide)) { shown.delete(b.dataset.hide); b.remove(); } for (const p of inRoom()) if (!shown.has(p) && !S.players[p].hid) { shown.add(p); const b = document.createElement('button'); b.className = 'new'; b.dataset.hide = p; b.textContent = S.players[p].n; box.prepend(b); while (box.children.length > 42) box.lastChild.remove(); } } counter();
+  const c = inRoom().length; $('join').textContent = c ? c + ' joined' : ''; if (cur && cur.kind === 'lobby') { $('jn').textContent = c; const box = $('chips'); for (const b of [...box.children]) if (!live(b.dataset.hide)) { shown.delete(b.dataset.hide); b.remove(); } for (const p of inRoom()) if (!shown.has(p) && !S.players[p].hid) { shown.add(p); const b = document.createElement('button'); b.className = 'new'; b.dataset.hide = p; b.textContent = S.players[p].n; box.prepend(b); while (box.children.length > 42) box.lastChild.remove(); } else for (const b of box.children) if (b.dataset.hide === p && b.textContent !== S.players[p].n) b.textContent = S.players[p].n; } counter();
 }
 function counter() { const c = $('cn'); if (!c) return; const a = Object.keys(S.ans[cur.id] || {}).length, j = Math.max(a, inRoom().length); c.textContent = a; $('of').textContent = j ? 'of ' + j + ' answered' : 'answered'; c.style.color = j && a >= j ? 'var(--gr)' : ''; if (ph === 'closed') $('clk').textContent = 'Time is up'; }
 document.addEventListener('click', e => { if (e.target.closest('#src [data-ev], #ev')) { e.target.closest('button')?.blur(); return evidence(); } const h = e.target.dataset && e.target.dataset.hide; if (h) { S.players[h].hid = 1; e.target.closest('.pod') ? draw() : e.target.remove(); save(); } });
@@ -172,6 +175,7 @@ function frame(t) {
   const W = target ? 950 : 1390, hr = now ? now.hr : 72, bad = now && (now.hr > 120 || now.bp[0] < 90), steps = Math.max(1, Math.round(dt * 260));
   g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = bad ? '#ff5a4f' : target ? '#6fdc8c' : '#2f7f74';
   for (let i = 0; i < steps; i++) { const nx = px + 1, b0 = beat; beat = (beat + 1 / 260 * hr / 60) % 1; if (b0 < .29 && beat >= .29 && sound && target) beep(bad); const w = 112 - wave(beat) * (target ? 1 : .55); if (nx > W) { px = 0; ly = w; g.clearRect(0, 0, 40, 160); continue; } g.clearRect(nx, 0, 46, 160); g.beginPath(); g.moveTo(px, ly); g.lineTo(nx, w); g.stroke(); px = nx; ly = w; }
+  if (ph === 'read') { const c = $('clk'), s = 'Voting opens in ' + Math.max(1, Math.ceil((readAt - Date.now()) / 1000)) + ' s'; if (c && c.textContent !== s) c.textContent = s; }
   if (ph === 'open') { const l = Math.max(0, (endAt - Date.now()) / 1000), b = $('tb'); if (b) { b.style.transform = `scaleX(${Math.min(1, l / cur.q.dur)})`; const s = Math.ceil(l) + ' s'; if ($('clk').textContent !== s) $('clk').textContent = s; } }
   requestAnimationFrame(frame);
 }

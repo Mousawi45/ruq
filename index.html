@@ -18,7 +18,7 @@ input{font:inherit;font-size:20px;color:#fff;background:#12222a;border:2px solid
 input:focus{outline:none;border-color:#4fd6c0}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 .go{background:#4fd6c0;color:#04201c;font-weight:800;font-size:20px;border-radius:14px;padding:17px;width:100%;margin-top:12px}
-.go:disabled{opacity:.4}
+.go:disabled{opacity:.4}.alt{margin-top:24px;background:#1a3640;font-weight:700;font-size:18px;border-radius:14px;padding:14px 22px}
 .opts{display:flex;flex-direction:column;gap:11px;flex:1}
 .o{flex:1 1 66px;min-height:62px;max-height:130px;border-radius:16px;background:#142a32;border:3px solid transparent;display:flex;align-items:center;gap:14px;padding:10px 15px;text-align:start;font-weight:600;font-size:17px;line-height:1.25}
 .o i{font-style:normal;font-weight:800;font-size:19px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#27424c;flex:none}
@@ -86,12 +86,17 @@ function paintMsg() {
   else if (has) { m.className = 'ok'; m.textContent = sent ? 'Answer in. You can still change it.' : 'Sending…'; }
   else m.textContent = st.k === 'multi' ? 'Choose ' + st.pick : st.k === 'tap' ? 'Tap the picture' : st.k === 'slider' ? 'Drag the circle' : 'Tap your answer';
 }
+const joinForm = $('join'), nickBox = $('nick'); let editing = false;
+function lobby(t) { const d = center('You’re in, ' + nick, t), b = el('button', 'alt', 'Change name'); b.type = 'button'; b.onclick = rename; d.append(b); app.replaceChildren(d); }
+function rename() { editing = true; nickBox.value = nick; joinForm.querySelector('h1').textContent = 'Change your name'; joinForm.querySelector('.go').textContent = 'Save'; app.replaceChildren(joinForm); nickBox.focus(); nickBox.select(); }
 function paint() {
-  cancelAnimationFrame(raf); if (!st) { app.replaceChildren(center('You’re in, ' + nick, 'The session will start in a moment.')); return; }
+  cancelAnimationFrame(raf); if (editing && (!st || st.ph === 'lobby')) return; editing = false; if (!st) return lobby('The session will start in a moment.');
   if (st.ph === 'open' || st.ph === 'closed') return question();
   if (st.ph === 'reveal' && res && res.id === st.id) return result();
   if (st.ph === 'end') return app.replaceChildren(center('Thank you, ' + nick, score[0] ? `You finished ${score[1]} of ${score[2]} with ${score[0].toLocaleString('en')} points.` : 'That’s the end of the session.'));
-  app.replaceChildren(center(st.tt || 'Eyes on the screen', st.ph === 'lobby' ? 'You’re in, ' + nick + '. Starting soon.' : 'Your next question will appear here.'));
+  if (st.ph === 'lobby') return lobby('Starting soon. Watch the big screen.');
+  if (st.ph === 'read') return app.replaceChildren(center('Read the case', 'Voting opens in a few seconds.'));
+  app.replaceChildren(center('Eyes on the screen', 'Your next question will appear here.'));
 }
 function center(a, b) { const d = el('div', 'mid pop'); d.append(el('h1', '', a), el('p', 'mute', b)); return d; }
 function result() {
@@ -125,13 +130,13 @@ function question() {
   const tick = () => { if (!st || (st.ph !== 'open')) { fill.style.transform = 'scaleX(0)'; return; } fill.style.transform = `scaleX(${Math.max(0, Math.min(1, (st.left - (performance.now() - st.at) / 1000) / st.dur))})`; raf = requestAnimationFrame(tick); }; tick();
 }
 function enter(n) {
-  nick = n.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14); if (!nick) return;
+  const x = n.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14); if (!x) return; editing = false; nick = x;
   if (!room) { room = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (room.length < 5) { room = ''; return; } }
   mem.set('nick', nick); mem.set('room', room); connect(); $('who').textContent = nick; hello(); paint();
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && nick) hello(); if (!document.hidden && nick) try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {} });
-$('join').onsubmit = e => { e.preventDefault(); enter($('nick').value); };
+$('join').onsubmit = e => { e.preventDefault(); enter(nickBox.value); };
 $('nick').value = mem.get('nick') || ''; if (!room) $('codeBox').hidden = false; connect();
 if (room && mem.get('room') === room && mem.get('nick')) enter(mem.get('nick')); else if (!embedded) $('nick').focus();
 if (embedded && !nick) enter('You');
