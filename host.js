@@ -65,7 +65,7 @@ function go(i) {
 // Cases with highlights: 5 seconds to read, then the highlights and the vote start together (or on a forward click).
 const READ = 5000; let readAt = 0, skipRead = false;
 function openVote() { if (ph !== 'read') return; ph = 'open'; const w = document.querySelector('.wait'); if (w) w.classList.remove('wait'); begin(true); }
-function begin(drawn) { if (!drawn && ph === 'open' && !skipRead && cur.html.includes('<mark>')) { ph = 'read'; readAt = Date.now() + READ; later(openVote, READ); } skipRead = false; if (!drawn) draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save(); }
+function begin(drawn) { if (!drawn && ph === 'open' && !skipRead && (cur.html || '').includes('<mark>')) { ph = 'read'; readAt = Date.now() + READ; later(openVote, READ); } skipRead = false; if (!drawn) draw(); if (ph === 'open') { endAt = Date.now() + cur.q.dur * 1000; later(close, cur.q.dur * 1000); botVotes(); counter(); } push(); pushNotes(); save(); }
 // ---------- short AI-generated videos: arrivals, and the ending the room voted for ----------
 // A video that hasn't loaded or won't play is skipped, so it can never hold up the session.
 const VID = {}, NAMES = [...new Set(DECK.flatMap(d => [d.clip, d.bg, ...(d.q && d.q.end || [])]).filter(Boolean))];
@@ -137,7 +137,7 @@ function draw(fresh) {
       if (f) { r += `<div class="fx${ok === 2 ? ' op' : ok ? ' ok' : ''}"><b>${lead}. ${f[0]}.</b><p>${f[1]}</p><small>${(showSplit && split(q, A)) || (q.open ? 'No single right answer: the guidelines disagree' : 'Teaching scenario')}</small></div>`; later(() => { vitals(f[2]); lift(f[3]); }, fresh ? 900 : 0); }
     }
   } else if (q.k === 'slider') r = `<h2>${q.q}</h2>` + (R ? hist(q, A) : `<div class="big" style="margin:auto 0"><p style="font-size:38px">Drag the circle on your phone from 0 to 100%.</p></div>`);
-  else if (q.k === 'tap') r = `<h2>${R ? q.th : q.q}</h2><div class="maps"><div class="map" id="map">${treeSVG()}${R ? `<svg viewBox="0 0 400 480" style="position:absolute;inset:0;width:100%;height:100%;z-index:2"><ellipse cx="${q.stone[0]}" cy="${q.stone[1]}" rx="${q.stone[2]}" ry="${q.stone[3]}" fill="#2b1a10" stroke="#fff" stroke-width="3"/></svg>` : ''}</div><div class="stack" style="justify-content:center">${R ? big(N ? pc(Object.values(A).filter(a => near(a.v, q)).length, N) + '%' : 'CHD', N ? q.tl : '') + `<p style="font-size:30px">${q.tp}</p>` : '<p style="font-size:36px">Tap the same picture on your phone.</p>'}</div></div>`;
+  else if (q.k === 'tap') r = `<h2>${R ? q.th : q.q}</h2><div class="maps"><div class="map" id="map">${treeSVG()}${R ? `<svg viewBox="0 0 400 480" style="position:absolute;inset:0;width:100%;height:100%;z-index:2"><ellipse cx="${q.stone[0]}" cy="${q.stone[1]}" rx="${q.stone[2]}" ry="${q.stone[3]}" fill="#2b1a10" stroke="#fff" stroke-width="3"/></svg>` : ''}</div><div class="stack" style="justify-content:center">${R ? big(N ? pc(Object.values(A).filter(a => near(a.v, q)).length, N) + '%' : q.right, N ? q.tl : '') + `<p style="font-size:30px">${q.tp}</p>` : '<p style="font-size:36px">Tap the same picture on your phone.</p>'}</div></div>`;
   m.innerHTML = `<div class="poll${ph === 'read' ? ' wait' : ''}">${cur.html}<div class="q">${r}${R ? '' : foot()}</div></div>`;
   if (R && q.k === 'tap') heat(A, q, fresh); requestAnimationFrame(() => requestAnimationFrame(() => m.querySelectorAll('.opt u').forEach(u => u.style.transform = `scaleX(${u.dataset.w})`))); if (!R) counter();
 }
